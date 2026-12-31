@@ -31,46 +31,6 @@ Este repositório contém **só o trabalho do port para o portátil**:
 Não contém: código do jogo, ISO, ROM, arquivos da tradução, saves ou binários.
 O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 
-## Capturas
-
-Fotos e frames reais do jogo rodando num **R36S de verdade** (firmware
-**dArkOSRE**, **v0.2.1**, ISO modificada com tradução **PT-BR**), registrados
-pelo autor do port — são fotos da tela do aparelho, recortadas e endireitadas,
-sem nenhum asset do jogo distribuído aqui. Estado nesse teste: o jogo **abre
-direto e as cutscenes rodam perfeitas**; o gameplay 3D ainda está **lento, com
-o áudio picotado** — é o que a otimização da **v0.3.0** está atacando.
-
-<p align="center">
-  <img src="docs/images/capturas/r36s-rodando.jpg" width="380"
-       alt="R36S real sobre a mesa rodando Persona 3 FES: na tela, o diálogo da Mitsuru Kirijo no dormitório, em português">
-</p>
-
-*O aparelho inteiro, para não deixar dúvida: Persona 3 FES aberto no R36S,
-diálogo da Mitsuru no dormitório com a ISO PT-BR.*
-
-<p align="center">
-  <img src="docs/images/capturas/dormitorio-dialogo.jpg" width="720"
-       alt="Recorte da tela do R36S: Mitsuru Kirijo diz em português que o quarto fica no segundo andar, no final do corredor">
-</p>
-
-*A mesma cena, só a tela: texto da tradução PT-BR legível, direto da ISO
-modificada.*
-
-<p align="center">
-  <img src="docs/images/capturas/dormitorio-gameplay.jpg" width="720"
-       alt="Frame de vídeo da tela do R36S: gameplay 3D no saguão do dormitório, protagonista de frente para Mitsuru e Yukari, HUD em português">
-</p>
-
-*Gameplay 3D no saguão do dormitório (frame de vídeo do aparelho). É aqui que
-a v0.2.1 ainda sofre: lento e com áudio picotado.*
-
-<p align="center">
-  <img src="docs/images/capturas/dialogo-yukari.jpg" width="720"
-       alt="Frame de vídeo da tela do R36S: retrato da Yukari e a caixa de diálogo em português perguntando se tudo bem ele ficar aqui">
-</p>
-
-*Diálogo com a Yukari, também de vídeo do aparelho real — cutscene e retratos
-rodando lisos.*
 
 ![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o idioma é o da ISO](docs/images/arquitetura.png)
 
@@ -194,7 +154,7 @@ arquivo do jogo; para rodar, só a sua ISO.
 - **Teste em aparelho real (dArkOSRE, ISO PT-BR)**: na v0.2.0 o jogo entrou,
   mas fechou em tela preta porque o SDL3 não achou as bibliotecas EGL/GLES do
   firmware; a v0.2.1 corrigiu a detecção e, no reteste, o jogo **abriu direto
-  e as cutscenes rodaram perfeitas** (veja as [Capturas](#capturas)). O que
+  e as cutscenes rodaram perfeitas**. O que
   ainda falta: o gameplay 3D está **lento, com o áudio picotado**, no
   Cortex-A35 — a otimização disso é o foco da v0.3.0.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
