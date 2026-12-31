@@ -1,0 +1,196 @@
+diff --git a/cmake/p3/010-project.cmake b/cmake/p3/010-project.cmake
+index 56e17e1..41faca5 100644
+--- a/cmake/p3/010-project.cmake
++++ b/cmake/p3/010-project.cmake
+@@ -66,6 +66,18 @@ if(P3_LINUX64)
+   endif()
+   set(P4_LINUX64 TRUE)
+ endif()
++# The Linux aarch64 build (RK3326 handhelds such as the R36S on dArkOSRE): -DP3_LINUXARM64=ON with
++# -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-linux-aarch64.cmake. The same 64-bit guest-memory model as Android
++# arm64 (the mirror is rewritten per unit, the tables are generated with --ptr64 --arm64 --pic), but a plain
++# glibc PIE executable like the Linux x86-64 one, linking SDL3/FFmpeg built for aarch64 (P4_LINUXARM64_PREFIX).
++option(P3_LINUXARM64 "build the Linux aarch64 executable (the 64-bit guest-memory model, cmake/p3/150-port64.cmake)" OFF)
++set(P4_LINUXARM64 FALSE)
++if(P3_LINUXARM64)
++  if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
++    message(FATAL_ERROR "P3_LINUXARM64 builds the Linux aarch64 executable: this is ${CMAKE_SYSTEM_NAME} ${CMAKE_SYSTEM_PROCESSOR}")
++  endif()
++  set(P4_LINUXARM64 TRUE)
++endif()
+ set(P4_PORT64 FALSE)
+ set(P4_OBJ64 "")
+ if(P4_WIN64)
+@@ -77,4 +89,8 @@ elseif(P4_ANDROID64)
+ elseif(P4_LINUX64)
+   set(P4_PORT64 TRUE)
+   set(P4_OBJ64 "obj64l")
++elseif(P4_LINUXARM64)
++  set(P4_PORT64 TRUE)
++  # obj64a, as Android: the tools that find the 64-bit units by directory accept obj64[wal] (gen_port.py, p4rw_bind.py)
++  set(P4_OBJ64 "obj64a")
+ endif()
+diff --git a/cmake/p3/050-flags.cmake b/cmake/p3/050-flags.cmake
+index d902b70..04d5eaf 100644
+--- a/cmake/p3/050-flags.cmake
++++ b/cmake/p3/050-flags.cmake
+@@ -67,6 +67,26 @@ elseif(P4_ANDROID64)
+   set(P4_OS_SRC "${CMAKE_SOURCE_DIR}/src/platform/os/os_posix.c")
+   set(P4_PS2RAM_LINK_FLAGS)
+   set(P4_PS2RAM_SRC)
++elseif(P4_LINUXARM64)
++  # Linux aarch64 (RK3326 handhelds; -DP3_LINUXARM64=ON with cmake/toolchain-linux-aarch64.cmake): clang for aarch64-linux-gnu, a position independent
++  # dynamic glibc executable, as the Android arm64 build's code model but a plain Linux program. It must be a PIE for the same reason as Linux x86-64
++  # (a non-PIE image would sit inside the first 64 MiB the 64-bit model mistakes for guest offsets). -fsigned-char: char is unsigned on AArch64 and
++  # MIPS's is signed, as in the Android build. -mno-outline-atomics: the Cortex-A35 has no LSE atomics and the libgcc helpers the outlined atomics call
++  # (__aarch64_ldadd4_rel) are not host functions the tables step knows. -march=armv8-a -mtune=cortex-a35: the RK3326's cores (ARMv8.0, no dotprod/LSE).
++  set(P4_TARGET_FLAGS --target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -DP4_PC=1 -ffp-contract=off -D_FILE_OFFSET_BITS=64 -DP4_GUEST_CHECK=1 -fPIE -fsigned-char -mno-outline-atomics)
++  set(P4_TARGET_LINK_FLAGS --target=aarch64-linux-gnu -pie -fuse-ld=lld)
++  set(P4_PORT64_OPT "O2" CACHE STRING "optimisation level of the rewritten mirror: O0 (a quick compile check), O1, O2, O3")
++  set(P4_PORT64_JOBS "2" CACHE STRING "parallel rewrites/compiles of the mirror (the build keeps at most two compiles at once)")
++  set_property(GLOBAL APPEND PROPERTY JOB_POOLS port64=${P4_PORT64_JOBS})
++  # The rewritten units are compiled for aarch64-linux-gnu (signed char, no outlined atomics, as the port sources); the layout assertions come from
++  # the i386 oracle (i386-linux-gnu -m32 -malign-double: tools/port64/unit64.py), as in the Linux x86-64 build.
++  set(P4_X64_TARGET "--target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -fsigned-char -ffp-contract=off -mno-outline-atomics")
++  set(P4_X32_TARGET "--target=i386-linux-gnu")
++  set(P4_PORT64_ENV "${CMAKE_COMMAND}" -E env "PYTHONUTF8=1" "P4_PORT64_TARGET=${P4_X64_TARGET}" "P4_PORT64_PIC=1" "P4_PORT32_TARGET=${P4_X32_TARGET}")
++  set(P4_PORT_DEFINES _FILE_OFFSET_BITS=64)
++  set(P4_OS_SRC "${CMAKE_SOURCE_DIR}/src/platform/os/os_posix.c")
++  set(P4_PS2RAM_LINK_FLAGS)
++  set(P4_PS2RAM_SRC)
+ elseif(P4_LINUX64)
+   # Linux x86-64 (System V, LP64; -DP3_LINUX64=ON): clang for x86_64-linux-gnu, a position independent dynamic glibc executable. It must be a PIE: a non-PIE x86-64 image sits at 0x400000, inside the
+   # first 64 MiB, where p4_h2g_slow (src/platform/guest.c) takes a host "pointer" for an offset (the SPU2 RAM allocator's addresses) and does not translate it: the first function pointer of the
+@@ -111,7 +131,7 @@ endif()
+ include_directories("${CMAKE_SOURCE_DIR}/include")
+ # The forced include is C-only: the Windows build also assembles win32_ps2ram.S.
+ add_compile_options("$<$<COMPILE_LANGUAGE:C>:SHELL:-include p4pc/compat.h>")
+-if(NOT P4_ANDROID64 AND NOT P4_LINUX64)
++if(NOT P4_ANDROID64 AND NOT P4_LINUX64 AND NOT P4_LINUXARM64)
+   add_compile_options(-fno-pic)
+ endif()
+ add_link_options(${P4_TARGET_LINK_FLAGS})
+diff --git a/cmake/p3/060-libraries.cmake b/cmake/p3/060-libraries.cmake
+index 9944c32..dd3ac02 100644
+--- a/cmake/p3/060-libraries.cmake
++++ b/cmake/p3/060-libraries.cmake
+@@ -93,6 +93,45 @@ elseif(P4_ANDROID64)
+   set(P4_RW_BIND_ARGS --nm "${P4_NM}" --objcopy "${P4_OBJCOPY}" ${P4_HOST_LIB_ARGS})
+   function(p4_ps2_exe target)
+   endfunction()
++elseif(P4_LINUXARM64)
++  # SDL3 and FFmpeg built for aarch64-linux-gnu into P4_LINUXARM64_PREFIX (lib/, include/; the pinned SDL3 3.4.22 and the LGPL FFmpeg 7.1.6 subset,
++  # as ci/win32/build_deps.sh builds them for its other triples). glibc's libc and libm come from the host's arm64 multiarch directory; their exports
++  # are host names for the tables step, as in the Linux x86-64 build.
++  set(P4_LINUXARM64_PREFIX "" CACHE PATH "aarch64 Linux SDL3 and FFmpeg prefix (lib/, include/)")
++  if(NOT P4_LINUXARM64_PREFIX)
++    message(FATAL_ERROR "P3_LINUXARM64 needs -DP4_LINUXARM64_PREFIX=<dir> with SDL3 and FFmpeg built for aarch64-linux-gnu")
++  endif()
++  include_directories(BEFORE SYSTEM "${P4_LINUXARM64_PREFIX}/include")
++  find_library(P4_SDL3_LIB NAMES SDL3 PATHS "${P4_LINUXARM64_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  find_library(P4_AVCODEC_LIB NAMES avcodec PATHS "${P4_LINUXARM64_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  find_library(P4_AVUTIL_LIB NAMES avutil PATHS "${P4_LINUXARM64_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  find_library(P4_SWSCALE_LIB NAMES swscale PATHS "${P4_LINUXARM64_PREFIX}/lib" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  find_path(P4_FFMPEG_INC libavcodec/avcodec.h PATHS "${P4_LINUXARM64_PREFIX}/include" NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  set(P4_ARM64_LIBDIRS /usr/lib/aarch64-linux-gnu /lib/aarch64-linux-gnu)
++  find_library(P4_LIBC64 NAMES libc.so.6 PATHS ${P4_ARM64_LIBDIRS} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  find_library(P4_LIBM_LIB NAMES libm.so.6 PATHS ${P4_ARM64_LIBDIRS} NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
++  # the compiler runtime's helpers (__udivti3 ...): linked statically by the driver, so host functions and not unresolved retail ones
++  execute_process(COMMAND "${CMAKE_C_COMPILER}" --target=aarch64-linux-gnu -print-libgcc-file-name OUTPUT_VARIABLE P4_BUILTINS_LIB OUTPUT_STRIP_TRAILING_WHITESPACE)
++  set(P4_HOST_LIB_ARGS --host-lib "${P4_LIBC64}" --host-lib "${P4_LIBM_LIB}" --host-lib "${P4_SDL3_LIB}"
++    --host-lib "${P4_AVCODEC_LIB}" --host-lib "${P4_SWSCALE_LIB}" --host-lib "${P4_AVUTIL_LIB}")
++  if(EXISTS "${P4_BUILTINS_LIB}")
++    list(APPEND P4_HOST_LIB_ARGS --host-lib "${P4_BUILTINS_LIB}")
++  endif()
++  set(P3_HOST_EXTRA_LIBS "" CACHE STRING "dev: extra host libraries (a ';'-separated list of files) for the tables step")
++  foreach(_p3_hl IN LISTS P3_HOST_EXTRA_LIBS)
++    list(APPEND P4_HOST_LIB_ARGS --host-lib "${_p3_hl}")
++  endforeach()
++  find_program(P4_LLVM_NM NAMES llvm-nm llvm-nm-19 llvm-nm-20 llvm-nm-18 REQUIRED)
++  find_program(P4_LLVM_OBJDUMP NAMES llvm-objdump llvm-objdump-19 llvm-objdump-20 llvm-objdump-18 REQUIRED)
++  find_program(P4_LLVM_OBJCOPY NAMES llvm-objcopy llvm-objcopy-19 llvm-objcopy-20 llvm-objcopy-18 REQUIRED)
++  set(P4_NM "${P4_LLVM_NM}" CACHE FILEPATH "nm for the target objects")
++  set(P4_OBJDUMP "${P4_LLVM_OBJDUMP}" CACHE FILEPATH "objdump for the target objects")
++  set(P4_OBJCOPY "${P4_LLVM_OBJCOPY}" CACHE FILEPATH "objcopy for the target objects (tools/p3/p4rw_bind.py renames the library's symbols)")
++  set(P4_CLANG "${CMAKE_C_COMPILER}" CACHE FILEPATH "clang the 64-bit mirror's rewrite and layout oracle run (tools/port64/unit64.py)")
++  set(P4_GEN_TOOL_ARGS --ptr64 --arm64 --pic --nm "${P4_NM}" --objdump "${P4_OBJDUMP}")
++  set(P4_RW_BIND_ARGS --nm "${P4_NM}" --objcopy "${P4_OBJCOPY}" ${P4_HOST_LIB_ARGS})
++  function(p4_ps2_exe target)
++  endfunction()
+ elseif(P4_LINUX64)
+   # Host SDL3 for the pad and window and FFmpeg for the movie picture decode, x86_64 (the p4pc-ci image has libsdl3-dev and libavcodec-dev beside the i386 ones; a user's distribution has them as its own
+   # packages: BUILDING.md). -DP4_LINUX64_PREFIX=<dir>: SDL3 and the LGPL-only FFmpeg of ci/win32/build_deps.sh <dir> <toolchain dir> x86_64-linux-gnu instead (the libraries a release package ships:
+diff --git a/cmake/p3/900-link.cmake b/cmake/p3/900-link.cmake
+index 8b5ad70..9550f82 100644
+--- a/cmake/p3/900-link.cmake
++++ b/cmake/p3/900-link.cmake
+@@ -64,8 +64,8 @@ if(P4_PORT64)
+     target_compile_definitions(p3disccheck PRIVATE ${P4_PORT_DEFINES})
+     target_link_options(p3disccheck PRIVATE -Wl,-z,max-page-size=16384 -Wl,--build-id=none)
+     add_dependencies(p3pc p3disccheck)
+-  elseif(P4_LINUX64)
+-    # Linux x86-64: p3pc, a dynamic glibc executable like the i386 one (the 64-bit objects of the mirror, the port and the library, the 64-bit tables)
++  elseif(P4_LINUX64 OR P4_LINUXARM64)
++    # Linux x86-64 / aarch64: p3pc, a dynamic glibc executable like the i386 one (the 64-bit objects of the mirror, the port and the library, the 64-bit tables)
+     add_executable(p3pc src/loader.c "${P4_TABLES}" ${P4_PORT64_OBJS} $<TARGET_OBJECTS:p3port> $<TARGET_OBJECTS:p3portee> ${P4RW_OBJECTS})
+     add_dependencies(p3pc p3decomp64 p3_alias_rows)
+     if(TARGET p3_seam64)
+@@ -76,10 +76,14 @@ if(P4_PORT64)
+     target_compile_definitions(p3pc PRIVATE ${P4_PORT_DEFINES})
+     # The libraries beside the program are found first (RUNPATH $ORIGIN): a release package ships its own SDL3 and LGPL FFmpeg there (tools/p3/release/package.sh), whose sonames are the ones this
+     # executable names (libSDL3.so.0, libavcodec.so.61 ...); without them in the folder the system's are used. The same executable serves both, so the one the matrix tested is the one that ships.
+-    target_link_options(p3pc PRIVATE "LINKER:-rpath,\$ORIGIN")
++    target_link_options(p3pc PRIVATE "LINKER:-rpath,\$ORIGIN" "LINKER:-rpath,\$ORIGIN/libs" "LINKER:-rpath,\$ORIGIN/libs.aarch64")
+     if(P4_LINUX64_PREFIX)
+       target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUX64_PREFIX}/lib")   # (a build tree's own run against the prefix's libraries)
+     endif()
++    if(P4_LINUXARM64)
++      # a build tree's own run under qemu-aarch64 against the deps prefix; the shipped port carries the libraries in libs/ beside p3pc
++      target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUXARM64_PREFIX}/lib")
++    endif()
+     p4_linux_release_link(p3pc)
+   else()
+   add_executable(p3pc src/loader.c "${P4_TABLES}" ${P4_PORT64_OBJS} $<TARGET_OBJECTS:p3port> $<TARGET_OBJECTS:p3portee> ${P4RW_OBJECTS})
+diff --git a/cmake/p3/910-x64-guards.cmake b/cmake/p3/910-x64-guards.cmake
+index 5be4335..e9b0ed7 100644
+--- a/cmake/p3/910-x64-guards.cmake
++++ b/cmake/p3/910-x64-guards.cmake
+@@ -18,6 +18,11 @@ if(P4_PORT64)
+   if(P4_ANDROID64)
+     set(P3_CENSUS_BASELINE "${CMAKE_SOURCE_DIR}/config/port64android_census.txt")
+     set(P3_UB_GUARD_DEFAULT "warn")
++  elseif(P4_LINUXARM64)
++    # Linux aarch64: no census baseline of its own yet (the Android arm64 one is the nearest; configure with -DP3_CENSUS_CHECK=off until one is
++    # reviewed); the UB guard warns, as on Android; the no-FMA guard fails, which is the one that matters on AArch64.
++    set(P3_CENSUS_BASELINE "${CMAKE_SOURCE_DIR}/config/port64android_census.txt")
++    set(P3_UB_GUARD_DEFAULT "warn")
+   elseif(P4_LINUX64)
+     # Linux x86-64: its own census baseline (the image's clang 19, LP64: the layout oracle's counts and the 64-bit-word rules differ from win64's), reviewed row by row against win64's and Android's (docs/platform/linux.md);
+     # the UB guard warns until config/uninit_expected.txt (written for llvm-mingw's clang 23) has been reviewed against this compiler, like Android's; the no-FMA guard fails.
+diff --git a/cmake/toolchain-linux-aarch64.cmake b/cmake/toolchain-linux-aarch64.cmake
+new file mode 100644
+index 0000000..5e1415f
+--- /dev/null
++++ b/cmake/toolchain-linux-aarch64.cmake
+@@ -0,0 +1,21 @@
++# Linux aarch64 cross build (R36S / RK3326 handhelds, dArkOSRE): clang targeting aarch64-linux-gnu.
++# Use with -DP3_LINUXARM64=ON and -DP4_LINUXARM64_PREFIX=<deps prefix> (SDL3 + FFmpeg built for aarch64).
++# The sysroot is the host's multiarch layout: /usr/lib/aarch64-linux-gnu and /usr/include/aarch64-linux-gnu
++# (Ubuntu/Debian arm64 packages), so no CMAKE_SYSROOT re-rooting is needed; find_* for libraries and
++# headers is restricted to the aarch64 locations, programs (python3, llvm tools) come from the host.
++set(CMAKE_SYSTEM_NAME Linux)
++set(CMAKE_SYSTEM_PROCESSOR aarch64)
++
++set(CMAKE_C_COMPILER clang)
++set(CMAKE_CXX_COMPILER clang++)
++set(CMAKE_ASM_COMPILER clang)
++set(CMAKE_C_COMPILER_TARGET aarch64-linux-gnu)
++set(CMAKE_CXX_COMPILER_TARGET aarch64-linux-gnu)
++set(CMAKE_ASM_COMPILER_TARGET aarch64-linux-gnu)
++
++set(CMAKE_FIND_ROOT_PATH "/usr/lib/aarch64-linux-gnu" "/usr/include/aarch64-linux-gnu" "/usr/aarch64-linux-gnu")
++set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM NEVER)
++set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
++set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
++set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)
++set(CMAKE_LIBRARY_ARCHITECTURE aarch64-linux-gnu)

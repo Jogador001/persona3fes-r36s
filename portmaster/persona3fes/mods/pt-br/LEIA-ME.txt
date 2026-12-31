@@ -1,0 +1,32 @@
+Pasta do mod de traducao PT-BR (modo "portugues" do seletor de idioma).
+
+O que vai aqui: os arquivos da traducao como arquivos INTEIROS do jogo, nos mesmos
+caminhos que eles tem dentro do disco. Exemplo de estrutura:
+
+  mods/pt-br/DATA/...        (arquivos de texto/interface traduzidos)
+  mods/pt-br/BTL/...         (se a traducao mexer em arquivos de batalha)
+  mods/pt-br/EVENT/...       (idem, conforme a traducao)
+
+Ou seja: a mesma estrutura de pastas que o Aemulus Package Manager gera no "Build"
+(a pasta de saida dele), ou os arquivos inteiros extraidos do patch de traducao.
+
+O que NAO vai aqui:
+- A ISO (ela fica em gamedata/, e e sempre a americana limpa SLUS-21621 neste modo).
+- Patch .xdelta/.pnach solto: o Orpheus nao aplica patch de ISO nem cheat de emulador;
+  ele le arquivos inteiros do jogo. Patch .pnach nao funciona nele.
+- Arquivos soltos de dentro de um .PAK/.BIN sem o arquivo inteiro correspondente:
+  so o arquivo inteiro (ex.: DATA/CAMP/PTYPNL.PAK) e lido.
+
+Como montar a partir do que voce ja tem, sem redistribuir nada:
+1. Se voce tem o patch de traducao em formato de mod (Aemulus/GameBanana): no PC,
+   abra o Aemulus Package Manager, escolha Persona 3 FES, ative o mod da traducao,
+   aperte Build e copie o CONTEUDO da pasta de saida para ca (mods/pt-br/).
+2. Se voce so tem a ISO ja traduzida: compare os arquivos dela com os da ISO americana
+   limpa (no PC, com 7-Zip da para abrir as duas ISOs e ver as pastas) e copie para ca,
+   mantendo os caminhos, apenas os arquivos que a traducao alterou. Arquivos iguais aos
+   da ISO limpa nao precisam vir.
+3. Nao copie o executavel SLUS_216.21 para ca: executavel modificado nao e aceito;
+   o Orpheus usa o da ISO limpa.
+
+Estes arquivos sao dados do jogo e trabalho da equipe de traducao: eles nao vao no
+pacote nem no repositorio; cada jogador coloca os seus, da sua copia.

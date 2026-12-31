@@ -1,0 +1,51 @@
+persona3fes-r36s
+================
+
+Unofficial fan port of Shin Megami Tensei: Persona 3 FES (USA, SLUS-21621) to the
+R36S handheld. Not affiliated with or endorsed by Atlus or SEGA. Persona, Shin
+Megami Tensei and Atlus are trademarks of their owners. This repository contains
+no game data: players supply their own disc image.
+
+This repository's own code (the Linux aarch64 patch, the build scripts and the
+PortMaster launcher) is under the MIT licence in LICENSE
+(Copyright (c) 2026 Carlos Daniel Pimentel).
+
+Upstream: Orpheus (MIT)
+-----------------------
+The game port itself is Orpheus, https://github.com/Raikaru/Orpheus, used here at
+commit 56393ec (v0.4.1) and modified by patches/orpheus-linux-aarch64.patch.
+Orpheus's own code is MIT, Copyright (c) 2026 Raikaru. The patch touches build
+files of Orpheus and of the platform layer it inherited from Izanagi; the
+upstream copyright notices below stay with those files.
+
+Upstream: Izanagi (MIT)
+-----------------------
+Copyright (c) 2026 Izanagi contributors. Izanagi
+(https://github.com/Raikaru/Izanagi) is the Persona 4 port whose tree Orpheus
+started from: its platform layer, shared build tools, platform documentation and
+RenderWare clean layer are MIT, including the changes Orpheus made to those
+files, offered under the same terms.
+
+The full MIT text for the upstream code is the same as in LICENSE, with the
+copyright holders named above.
+
+Build inputs (not in this repository)
+-------------------------------------
+- Raikaru/Persona4-Decompilation at 3a2814000d25d16a1aba5ece57d9a098814b0ccc
+- Raikaru/Izanagi at 5aea509f6fc47167f1119f420d34b235dd32b802
+- Megami-Decomps/p3fes-decomp (the Orpheus "decomp" submodule)
+These are fetched by scripts/build.sh at build time. Code reconstructed from the
+retail game is not licensed by the contributors of those projects and is never
+copied into this repository.
+
+Third-party libraries in the built package
+------------------------------------------
+SDL3 3.4.22 (zlib licence) and FFmpeg 7.1.6 (LGPL-2.1, LGPL-only subset) are built
+from their official sources and shipped as shared libraries beside the game, so
+the LGPL relink condition holds.
+
+Translation
+-----------
+The English/Portuguese selector loads a Portuguese translation as a loose-file
+mod from the player's own copy. No translation files are distributed here; full
+credit for the translation belongs to its team.

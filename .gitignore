@@ -1,0 +1,45 @@
+# Dados do jogo: nunca entram no repo
+*.iso
+*.ISO
+*.bin
+*.cue
+*.chd
+*.cso
+SLUS_216.21
+SLUS_216.21.ELF
+gamedata/*
+!gamedata/COLOQUE-A-ISO-AQUI.txt
+portmaster/persona3fes/gamedata/*
+!portmaster/persona3fes/gamedata/COLOQUE-A-ISO-AQUI.txt
+
+# Arquivos da traducao PT-BR (dados do jogo / trabalho da equipe de traducao)
+mods/pt-br/*
+!mods/pt-br/LEIA-ME.txt
+portmaster/persona3fes/mods/pt-br/*
+!portmaster/persona3fes/mods/pt-br/LEIA-ME.txt
+
+# Saves, config e logs do jogador
+save/
+saves/
+*.sav
+*.mcd
+orpheus.ini
+orpheus.log
+log.txt
+launch-plan*.txt
+conf/
+
+# Build e pacote montado
+work/
+build*/
+deps-aarch64/
+deps-build-aarch64/
+dl-cache/
+pacote/
+*.zip
+p3pc
+p3pc.aarch64
+*.so
+*.so.*
+*.o
+*.a
