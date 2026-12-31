@@ -1,3 +1,5 @@
+![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, seletor English/Português](docs/images/banner.png)
+
 # Persona 3 FES no R36S (persona3fes-r36s)
 
 Port nativo de **Shin Megami Tensei: Persona 3 FES** para o console portátil **R36S**
@@ -21,6 +23,16 @@ Este repositório contém **só o trabalho do port para o portátil**:
 
 Não contém: código do jogo, ISO, ROM, arquivos da tradução, saves ou binários.
 O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
+
+## Como funciona
+
+![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o seletor alterna English (ISO limpa) e Português (ISO + mod)](docs/images/arquitetura.png)
+
+![Verificação do binário compilado: ELF ARM aarch64, Orpheus v0.4.1 executando via qemu, checagem de mods OK e guardas do Orpheus aprovadas](docs/images/verificacao.png)
+
+*As imagens acima são arte e diagramas originais deste projeto. Capturas reais do
+jogo rodando no aparelho entram aqui depois do primeiro teste no R36S — nenhum
+asset do jogo é distribuído neste repositório.*
 
 ## Como jogar
 
