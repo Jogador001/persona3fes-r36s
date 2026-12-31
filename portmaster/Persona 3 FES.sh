@@ -28,7 +28,7 @@ cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-echo "== Persona 3 FES (Orpheus) R36S v0.2.0 =="
+echo "== Persona 3 FES (Orpheus) R36S v0.2.1 =="
 echo "data: $(date)"
 echo "sistema: $(uname -a)"
 echo "CFW: $CFW_NAME  arch: $DEVICE_ARCH  tela: ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
@@ -53,6 +53,56 @@ echo "ISO: $ISO ($(stat -c %s "$ISO" 2>/dev/null) bytes)"
 export XDG_DATA_HOME="$CONFDIR"
 export LD_LIBRARY_PATH="$GAMEDIR/libs.${DEVICE_ARCH}:$LD_LIBRARY_PATH"
 export SDL_GAMECONTROLLERCONFIG="$sdl_controllerconfig"
+
+# --- EGL/GLES do firmware (correcao v0.2.1) ---
+# O SDL3 procura por padrao "libGLESv2.so.2" e "libEGL.so.1" via dlopen, mas os
+# firmwares Mali do R36S (dArkOSRE/ArkOS) costumam expor "libGLESv2.so" e
+# "libEGL.so" (sem versao), apontando para o libmali. Resultado no teste real:
+# "Can't load EGL/GL library on window creation" e tela preta. As variaveis
+# antigas do SDL2 (SDL_VIDEO_EGL_DRIVER/SDL_VIDEO_GL_DRIVER) sao ignoradas pelo
+# SDL3; as certas sao SDL_EGL_LIBRARY e SDL_OPENGL_LIBRARY. Aqui detectamos os
+# arquivos reais do firmware e exportamos o caminho completo. Nenhuma biblioteca
+# de GPU vai dentro do pacote: e sempre a do sistema.
+GPU_DIRS="/usr/lib/aarch64-linux-gnu /usr/lib /usr/local/lib /lib/aarch64-linux-gnu /lib /usr/lib/mali /usr/local/lib/mali /opt/mali/lib /opt/libmali/lib"
+echo "--- bibliotecas de GPU do firmware ---"
+ls -l /dev/mali0 /dev/dri/* 2>/dev/null
+for d in $GPU_DIRS; do
+  ls -l "$d"/libEGL.so* "$d"/libGLESv2.so* "$d"/libgbm.so* "$d"/libdrm.so* "$d"/libmali.so* 2>/dev/null
+done
+command -v ldconfig >/dev/null 2>&1 && ldconfig -p 2>/dev/null | grep -iE 'libEGL|libGLES|libgbm|libdrm|libmali'
+
+find_gpu_lib() {
+  # $1..: nomes candidatos em ordem de preferencia; imprime o primeiro caminho existente
+  for name in "$@"; do
+    for d in $GPU_DIRS; do
+      if [ -e "$d/$name" ]; then echo "$d/$name"; return 0; fi
+    done
+  done
+  return 1
+}
+
+EGL_LIB=$(find_gpu_lib libEGL.so libEGL.so.1 libmali.so.1 libmali.so)
+GLES_LIB=$(find_gpu_lib libGLESv2.so libGLESv2.so.2 libmali.so.1 libmali.so)
+EGL_ALT=$(find_gpu_lib libEGL.so.1 libmali.so.1 libEGL.so)
+GLES_ALT=$(find_gpu_lib libGLESv2.so.2 libmali.so.1 libGLESv2.so)
+echo "EGL escolhido:  ${EGL_LIB:-nenhum encontrado}"
+echo "GLES escolhido: ${GLES_LIB:-nenhum encontrado}"
+
+set_gpu_libs() {
+  # $1 = EGL, $2 = GLES (caminhos completos ou vazios)
+  if [ -n "$1" ]; then
+    export SDL_EGL_LIBRARY="$1"
+    export SDL_VIDEO_EGL_DRIVER="$1"
+    case ":$LD_LIBRARY_PATH:" in *":$(dirname "$1"):"*) ;; *) export LD_LIBRARY_PATH="$(dirname "$1"):$LD_LIBRARY_PATH" ;; esac
+  fi
+  if [ -n "$2" ]; then
+    export SDL_OPENGL_LIBRARY="$2"
+    export SDL_VIDEO_GL_DRIVER="$2"
+    case ":$LD_LIBRARY_PATH:" in *":$(dirname "$2"):"*) ;; *) export LD_LIBRARY_PATH="$(dirname "$2"):$LD_LIBRARY_PATH" ;; esac
+  fi
+  echo "SDL_EGL_LIBRARY=$SDL_EGL_LIBRARY SDL_OPENGL_LIBRARY=$SDL_OPENGL_LIBRARY"
+}
+set_gpu_libs "$EGL_LIB" "$GLES_LIB"
 
 # Audio direto no hardware. Video: SDL3 KMSDRM + OpenGL ES (sem servidor grafico),
 # com uma unica nova tentativa automatica se o KMSDRM falhar logo na abertura.
@@ -100,7 +150,17 @@ RC=$?
 ELAPSED=$(( $(date +%s) - START ))
 echo "p3pc (kmsdrm) saiu com codigo $RC apos ${ELAPSED}s"
 
-# Fallback unico: KMSDRM falhou rapido (variante de tela/driver) -> driver SDL automatico.
+# Fallbacks (so se falhou rapido na abertura, sem loop): primeiro os sonames
+# alternativos de EGL/GLES ainda em KMSDRM, depois o driver SDL automatico.
+if [ "$RC" -ne 0 ] && [ "$ELAPSED" -lt 20 ] && { [ "$EGL_ALT" != "$EGL_LIB" ] || [ "$GLES_ALT" != "$GLES_LIB" ]; }; then
+  echo "tentando de novo (kmsdrm) com EGL/GLES alternativos..."
+  set_gpu_libs "$EGL_ALT" "$GLES_ALT"
+  START=$(date +%s)
+  SDL_VIDEODRIVER=kmsdrm ./p3pc.${DEVICE_ARCH}
+  RC=$?
+  ELAPSED=$(( $(date +%s) - START ))
+  echo "p3pc (kmsdrm alternativo) saiu com codigo $RC apos ${ELAPSED}s"
+fi
 if [ "$RC" -ne 0 ] && [ "$ELAPSED" -lt 20 ]; then
   echo "tentando de novo com driver de video SDL automatico..."
   ./p3pc.${DEVICE_ARCH}

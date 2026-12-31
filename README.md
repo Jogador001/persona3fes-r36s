@@ -112,7 +112,12 @@ camada de plataforma o Orpheus herda via Izanagi):
   sair (se o firmware não deixar, segue sem ele);
 - **Cache de shaders persistente** em `persona3fes/conf/` — aberturas seguintes
   não recompilam shader;
-- SDL3 direto no hardware (**KMSDRM/EGL/GLES + ALSA**), sem X11/Wayland no meio;
+- SDL3 direto no hardware (**KMSDRM/EGL/GLES + ALSA**), sem X11/Wayland no meio.
+  O launcher detecta as bibliotecas EGL/GLES reais do firmware (`libEGL.so`,
+  `libGLESv2.so`, `libmali.so.1`...) e as passa ao SDL3 por
+  `SDL_EGL_LIBRARY`/`SDL_OPENGL_LIBRARY` — os sonames versionados que o SDL3
+  procura por padrão (`libEGL.so.1`/`libGLESv2.so.2`) nem sempre existem nos
+  firmwares Mali do R36S, e era isso que causava a tela preta da v0.2.0;
 - **Sem checagem de update**, sem extras pesados ligados, ~200 MB de RAM;
 - Compilado para o Cortex-A35 (`-march=armv8-a -mtune=cortex-a35`, sem atomics
   outlined, que o A35 não tem).
@@ -133,17 +138,20 @@ sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s-v0.2.0.zip`. Compilar não precisa de nenhum
+cartão, e em `persona3fes-r36s-v0.2.1.zip`. Compilar não precisa de nenhum
 arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
 
 - O Orpheus ainda é um projeto inicial e incompleto: nenhuma partida completa do
   início ao fim foi jogada nele. Espere crashes em trechos não testados.
-- Ainda **sem teste em aparelho de verdade**: desempenho no Cortex-A35, tela
-  KMSDRM na sua variante, áudio e controles só se confirmam no R36S.
+- **Primeiro teste em aparelho (v0.2.0, dArkOSRE)**: a ISO PT-BR modificada foi
+  aceita e o jogo entrou, mas fechou em tela preta porque o SDL3 não achou as
+  bibliotecas EGL/GLES do firmware. A v0.2.1 corrige a detecção dessas
+  bibliotecas; o reteste no aparelho ainda vai confirmar tela, áudio,
+  controles e desempenho no Cortex-A35.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
-  pelo patch de tradução; nesse caso, o log diz o motivo.
+  demais pelo patch de tradução; nesse caso, o log diz o motivo.
 
 ## Créditos
 
