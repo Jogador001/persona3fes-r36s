@@ -55,9 +55,18 @@ for w in clang aarch64-linux-gnu-gcc; do
   cat > "$work/bin/$w" <<WRAP
 #!/usr/bin/env python3
 import os, sys
+# --wrap=fmod/fmodf (piso glibc do Orpheus) nao e suportado pelo linker do zig
+# e e desnecessario aqui: com alvo glibc 2.30 o fmod ja vem na versao antiga.
+_raw = [a for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+_skip = set()
+for i, a in enumerate(_raw):
+    if a == "-Xlinker" and i + 1 < len(_raw) and _raw[i + 1].startswith("--wrap="):
+        _skip.update((i, i + 1))
+    elif a.startswith("--wrap=") or a.startswith("-Wl,--wrap="):
+        _skip.add(i)
 args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
         else a.replace("cortex-a35", "cortex_a35")
-        for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+        for i, a in enumerate(_raw) if i not in _skip]
 # LLVM IR (-x ir, gerado pelo ee_float_cc/unit64): o zig cc nao aceita; o clang
 # real compila o objeto (sem simbolos de libc versionados; o link final e do zig).
 # Compilar/preprocessar: clang real com headers do host (o gen_port do Orpheus
@@ -99,9 +108,18 @@ for w in clang++ aarch64-linux-gnu-g++; do
   cat > "$work/bin/$w" <<WRAP
 #!/usr/bin/env python3
 import os, sys
+# --wrap=fmod/fmodf (piso glibc do Orpheus) nao e suportado pelo linker do zig
+# e e desnecessario aqui: com alvo glibc 2.30 o fmod ja vem na versao antiga.
+_raw = [a for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+_skip = set()
+for i, a in enumerate(_raw):
+    if a == "-Xlinker" and i + 1 < len(_raw) and _raw[i + 1].startswith("--wrap="):
+        _skip.update((i, i + 1))
+    elif a.startswith("--wrap=") or a.startswith("-Wl,--wrap="):
+        _skip.add(i)
 args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
         else a.replace("cortex-a35", "cortex_a35")
-        for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+        for i, a in enumerate(_raw) if i not in _skip]
 # LLVM IR (-x ir, gerado pelo ee_float_cc/unit64): o zig cc nao aceita; o clang
 # real compila o objeto (sem simbolos de libc versionados; o link final e do zig).
 # Compilar/preprocessar: clang real com headers do host (o gen_port do Orpheus

@@ -26,6 +26,9 @@ fi
 # Bibliotecas compartilhadas (SDL3 zlib, FFmpeg LGPL): so os sonames que o jogo carrega.
 for lib in libSDL3.so.0 libavcodec.so.61 libavutil.so.59 libswscale.so.8; do
   cp -L "$deps/lib/$lib" "$pacote/persona3fes/libs.aarch64/$lib"
+  if command -v aarch64-linux-gnu-strip >/dev/null 2>&1; then
+    aarch64-linux-gnu-strip "$pacote/persona3fes/libs.aarch64/$lib"
+  fi
 done
 cp "$here/LICENSE" "$here/NOTICE" "$pacote/persona3fes/"
 
