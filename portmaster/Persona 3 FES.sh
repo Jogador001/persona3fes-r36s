@@ -28,7 +28,7 @@ cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-echo "== Persona 3 FES (Orpheus) R36S v0.2.1 =="
+echo "== Persona 3 FES (Orpheus) R36S v0.3.0 =="
 echo "data: $(date)"
 echo "sistema: $(uname -a)"
 echo "CFW: $CFW_NAME  arch: $DEVICE_ARCH  tela: ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
@@ -104,9 +104,33 @@ set_gpu_libs() {
 }
 set_gpu_libs "$EGL_LIB" "$GLES_LIB"
 
-# Audio direto no hardware. Video: SDL3 KMSDRM + OpenGL ES (sem servidor grafico),
-# com uma unica nova tentativa automatica se o KMSDRM falhar logo na abertura.
-export SDL_AUDIODRIVER=alsa
+# --- Desempenho (correcao v0.3.0): NAO definir SDL_AUDIODRIVER ---
+# No teste real da v0.2.1 o jogo abriu e as cutscenes ficaram perfeitas, mas a
+# gameplay ficou lenta e o audio picotado. Causa (codigo do Orpheus,
+# src/platform/config/p4cfg.c): p4cfg_player_run() trata QUALQUER SDL_AUDIODRIVER
+# definido como "execucao de teste/harness" e devolve 0. Com isso o port caia
+# nos padroes de teste: frame pacing "legacy" (um quadro com mais de 16,7 ms de
+# CPU despenca de 30 para 15-20 FPS, mesmo com a CPU longe de saturada) e render
+# thread desligada (a thread do jogo esperava a GPU/swap a cada quadro). Tambem
+# desligava a telemetria de FPS no log. O SDL3 deste pacote so tem ALSA como
+# driver de audio real, entao sem a variavel ele usa ALSA do mesmo jeito -- e o
+# Orpheus volta a se reconhecer como execucao de jogador: pacing "carry" (quadro
+# de ate 2 ticks ainda vira no tempo), render thread ligada e linhas p4diag: perf
+# a cada 10 s no log (fps/busy por area, sem nada na tela).
+unset SDL_AUDIODRIVER
+# Cinto e suspensorio: mesmo se a deteccao de "jogador" mudar um dia, estes sao
+# os modos certos para o R36S. Render thread com profundidade 2 absorve um
+# engasgo de GPU/swap sem travar a thread do jogo (custo: ate 1 quadro a mais
+# de latencia). PACE_LOG deixa uma linha de cadencia a cada 600 quadros no log.
+export P4PC_PACING=carry
+export P4PC_PACE_LOG=1
+export P4PC_RENDER_THREAD=1
+export P4PC_RENDER_THREAD_DEPTH=2
+# Audio: buffer do dispositivo maior (2048 quadros ~= 43 ms a 48 kHz) para o
+# ALSA nao secar entre callbacks quando a CPU esta ocupada desenhando -- era o
+# picotado. Custo: ~20 ms a mais de latencia de audio, imperceptivel aqui.
+# (audio.latency do Orpheus so afeta Android; no Linux quem manda e este hint.)
+export SDL_AUDIO_DEVICE_SAMPLE_FRAMES=2048
 
 # Otimizacoes (referencia: ports nativos do R36S, ex. Persona 4 Golden/NextOS):
 # resolucao nativa do jogo 640x448 em tela 640x480 4:3, 30 FPS, vsync, cache de
@@ -118,7 +142,9 @@ export P4PC_WINDOW_W=640
 export P4PC_WINDOW_H=480
 export P4PC_ASPECT="4:3"
 export P4PC_PRESENT_FIT="4:3"
-export P4PC_RESOLUTION=native
+# scale:1 = grade exata do PS2 (640x448). "native" seguiria o retangulo
+# encaixado na tela (640x480) e desenharia pixels a mais sem ganho visual.
+export P4PC_RESOLUTION=scale:1
 export P4PC_FRAMERATE=30
 export P4PC_VSYNC=on
 export P4PC_UPDATE_CHECK=0
@@ -133,6 +159,15 @@ for gov in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
   GOV_SAVED="$GOV_SAVED $gov=$(cat "$gov" 2>/dev/null)"
   echo performance | $ESUDO tee "$gov" >/dev/null 2>&1 || true
 done
+# Governor da GPU (Mali) em performance tambem, se o firmware expoe devfreq.
+# Mesmo cuidado: guarda o anterior e restaura ao sair; sem permissao, segue.
+for gov in /sys/class/devfreq/*mali*/governor /sys/class/devfreq/*gpu*/governor; do
+  [ -f "$gov" ] || continue
+  case " $GOV_SAVED " in *" $gov="*) continue ;; esac
+  GOV_SAVED="$GOV_SAVED $gov=$(cat "$gov" 2>/dev/null)"
+  echo performance | $ESUDO tee "$gov" >/dev/null 2>&1 || true
+done
+echo "governors: $(for g in /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor /sys/class/devfreq/*mali*/governor; do [ -f "$g" ] && echo "$g=$(cat "$g" 2>/dev/null)"; done)"
 restore_governor() {
   for pair in $GOV_SAVED; do
     echo "${pair#*=}" | $ESUDO tee "${pair%%=*}" >/dev/null 2>&1 || true

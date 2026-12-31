@@ -8,7 +8,7 @@ here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 p3pc=${1:?usage: package.sh <p3pc> <deps-prefix> <pacote-dir> [versao]}
 deps=${2:?usage: package.sh <p3pc> <deps-prefix> <pacote-dir> [versao]}
 pacote=${3:?usage: package.sh <p3pc> <deps-prefix> <pacote-dir> [versao]}
-versao=${4:-v0.2.1}
+versao=${4:-v0.3.0}
 
 rm -rf "$pacote"
 mkdir -p "$pacote/persona3fes/libs.aarch64" "$pacote/persona3fes/gamedata" \

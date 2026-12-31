@@ -33,9 +33,44 @@ O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 
 ## Capturas
 
-*Em breve: fotos reais do jogo rodando no R36S, depois do primeiro teste no
-aparelho. Por enquanto, só arte e diagramas originais deste projeto — nenhum
-asset do jogo é distribuído aqui.*
+Fotos e frames reais do jogo rodando num **R36S de verdade** (firmware
+**dArkOSRE**, **v0.2.1**, ISO modificada com tradução **PT-BR**), registrados
+pelo autor do port — são fotos da tela do aparelho, recortadas e endireitadas,
+sem nenhum asset do jogo distribuído aqui. Estado nesse teste: o jogo **abre
+direto e as cutscenes rodam perfeitas**; o gameplay 3D ainda está **lento, com
+o áudio picotado** — é o que a otimização da **v0.3.0** está atacando.
+
+<p align="center">
+  <img src="docs/images/capturas/r36s-rodando.jpg" width="380"
+       alt="R36S real sobre a mesa rodando Persona 3 FES: na tela, o diálogo da Mitsuru Kirijo no dormitório, em português">
+</p>
+
+*O aparelho inteiro, para não deixar dúvida: Persona 3 FES aberto no R36S,
+diálogo da Mitsuru no dormitório com a ISO PT-BR.*
+
+<p align="center">
+  <img src="docs/images/capturas/dormitorio-dialogo.jpg" width="720"
+       alt="Recorte da tela do R36S: Mitsuru Kirijo diz em português que o quarto fica no segundo andar, no final do corredor">
+</p>
+
+*A mesma cena, só a tela: texto da tradução PT-BR legível, direto da ISO
+modificada.*
+
+<p align="center">
+  <img src="docs/images/capturas/dormitorio-gameplay.jpg" width="720"
+       alt="Frame de vídeo da tela do R36S: gameplay 3D no saguão do dormitório, protagonista de frente para Mitsuru e Yukari, HUD em português">
+</p>
+
+*Gameplay 3D no saguão do dormitório (frame de vídeo do aparelho). É aqui que
+a v0.2.1 ainda sofre: lento e com áudio picotado.*
+
+<p align="center">
+  <img src="docs/images/capturas/dialogo-yukari.jpg" width="720"
+       alt="Frame de vídeo da tela do R36S: retrato da Yukari e a caixa de diálogo em português perguntando se tudo bem ele ficar aqui">
+</p>
+
+*Diálogo com a Yukari, também de vídeo do aparelho real — cutscene e retratos
+rodando lisos.*
 
 ![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o idioma é o da ISO](docs/images/arquitetura.png)
 
@@ -105,11 +140,22 @@ de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
 Na linha dos ports nativos do R36S (ex.: o Persona 4 Golden do NextOS, cuja
 camada de plataforma o Orpheus herda via Izanagi):
 
-- **Resolução nativa do jogo** (640×448) em tela 640×480 4:3, sem upscale —
-  a Mali-G31 desenha só os pixels que o jogo pede;
+- **Resolução nativa do jogo** (`scale:1`, 640×448) em tela 640×480 4:3, sem
+  upscale interno — a Mali-G31 desenha só os pixels que o jogo pede;
 - **30 FPS com vsync**, o ritmo original do jogo, sem modo 60 Hz experimental;
-- **Governor de CPU em performance** durante o jogo, restaurando o anterior ao
-  sair (se o firmware não deixar, segue sem ele);
+- **Frame pacing `carry` + render thread** (v0.3.0): no primeiro teste real as
+  cutscenes ficaram perfeitas, mas a gameplay ficou lenta e o áudio picotado.
+  A causa era o launcher definir `SDL_AUDIODRIVER=alsa`: o Orpheus trata
+  qualquer `SDL_AUDIODRIVER` como execução de teste e caía no pacing `legacy`
+  (quadro com mais de 16,7 ms de CPU despenca de 30 para 15–20 FPS) com a
+  render thread desligada. A v0.3.0 não define a variável (o SDL3 do pacote só
+  tem ALSA mesmo), força `P4PC_PACING=carry` e a render thread com
+  profundidade 2, e pede um buffer de áudio maior ao ALSA (2048 quadros,
+  ~43 ms) para não picotar quando a CPU está desenhando. O log passa a trazer
+  linhas `p4diag: perf` a cada 10 s (FPS e ocupação de CPU por área) para
+  medir o próximo teste — nada aparece na tela;
+- **Governor de CPU e de GPU em performance** durante o jogo, restaurando o
+  anterior ao sair (se o firmware não deixar, segue sem ele);
 - **Cache de shaders persistente** em `persona3fes/conf/` — aberturas seguintes
   não recompilam shader;
 - SDL3 direto no hardware (**KMSDRM/EGL/GLES + ALSA**), sem X11/Wayland no meio.
@@ -138,18 +184,19 @@ sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s-v0.2.1.zip`. Compilar não precisa de nenhum
+cartão, e em `persona3fes-r36s-v0.3.0.zip`. Compilar não precisa de nenhum
 arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
 
 - O Orpheus ainda é um projeto inicial e incompleto: nenhuma partida completa do
   início ao fim foi jogada nele. Espere crashes em trechos não testados.
-- **Primeiro teste em aparelho (v0.2.0, dArkOSRE)**: a ISO PT-BR modificada foi
-  aceita e o jogo entrou, mas fechou em tela preta porque o SDL3 não achou as
-  bibliotecas EGL/GLES do firmware. A v0.2.1 corrige a detecção dessas
-  bibliotecas; o reteste no aparelho ainda vai confirmar tela, áudio,
-  controles e desempenho no Cortex-A35.
+- **Teste em aparelho real (dArkOSRE, ISO PT-BR)**: na v0.2.0 o jogo entrou,
+  mas fechou em tela preta porque o SDL3 não achou as bibliotecas EGL/GLES do
+  firmware; a v0.2.1 corrigiu a detecção e, no reteste, o jogo **abriu direto
+  e as cutscenes rodaram perfeitas** (veja as [Capturas](#capturas)). O que
+  ainda falta: o gameplay 3D está **lento, com o áudio picotado**, no
+  Cortex-A35 — a otimização disso é o foco da v0.3.0.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
   demais pelo patch de tradução; nesse caso, o log diz o motivo.
 
