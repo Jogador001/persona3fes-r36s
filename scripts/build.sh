@@ -25,6 +25,7 @@ if [ ! -d "$work/Orpheus/.git" ]; then
   git -C "$work/Orpheus" checkout "$ORPHEUS_COMMIT"
   git -C "$work/Orpheus" submodule update --init decomp
   git -C "$work/Orpheus" apply "$here/patches/orpheus-linux-aarch64.patch"
+  git -C "$work/Orpheus" apply "$here/patches/orpheus-r36s-perf.patch"
 fi
 
 # ---- Insumos RenderWare (checkouts fixados, como manda o BUILDING.md do Orpheus)
@@ -176,9 +177,11 @@ cmake -S "$work/Orpheus" -B "$work/build-r36s" -G Ninja \
   -DP3_P4RW_DECOMP="$work/p4pin" \
   -DP3_P4RW_IZANAGI="$work/izroot" \
   -DP3_MODAPI=OFF \
-  -DP3_CENSUS_CHECK=off
+  -DP3_CENSUS_CHECK=off \
+  -DP4_OPT=O3 \
+  -DP4_PORT64_OPT=O3
 ninja -C "$work/build-r36s" p3pc
 
 # ---- Pacote PortMaster
-sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote" v0.2.0
-echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s-v0.2.0.zip"
+sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote" v0.4.0
+echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s-v0.4.0.zip"

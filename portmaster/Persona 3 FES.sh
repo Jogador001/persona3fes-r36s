@@ -28,7 +28,7 @@ cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-echo "== Persona 3 FES (Orpheus) R36S v0.3.1 =="
+echo "== Persona 3 FES (Orpheus) R36S v0.4.0 =="
 echo "data: $(date)"
 echo "sistema: $(uname -a)"
 echo "CFW: $CFW_NAME  arch: $DEVICE_ARCH  tela: ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
@@ -162,6 +162,27 @@ export P4PC_PRESENT_FIT="4:3"
 # - Render thread depth 3 (acima): absorve engasgo maior; +1 quadro latencia.
 export P4PC_RASTER_CACHE=1
 export P4PC_RESOLUTION=480x336
+# --- Desempenho (v0.4.0): patches nossos no Orpheus + fila GPU regulada ---
+# Teste da v0.3.1: imagem suave nao incomodou, mas audio picotou igual e o FPS
+# seguiu instavel. Causas no codigo: (1) o stream de musica seca porque o
+# modelo IOP abre espaco de transferencia no ritmo dos passes do jogo (lento),
+# nao no consumo real do mixer -- buffer maior nao cura; (2) todo present faz
+# copia fullscreen do frame anterior (feedback) + blit, forcando resolve de
+# tiles no Mali; (3) depth/stencil nunca sao invalidados (store de tiles a toa);
+# (4) sem fence ring, a fila GPU so e limitada pelo swap (engasgo de repente).
+# Patches (repo/patches/orpheus-r36s-perf.patch), todos atras de env:
+# - P4PC_AXRNA_REALTIME=1: reporta consumo real do mixer (menos o atraso IOP),
+#   cada pass repoe o ring ate a janela; audio para de secar mesmo abaixo de 30 FPS.
+# - P4PC_FEEDBACK_HALF=1: frame anterior guardado em meia resolucao (1/4 dos pixels).
+# - P4PC_INVALIDATE_DS=1: invalida depth/stencil apos o present.
+# - P4PC_FRAMES_IN_FLIGHT=2: fence por frame regula a fila GPU (vsync off).
+# - P4PC_SPIN_US=0: sem spin ocioso no fim do tick (CPU p/ render/audio).
+# Binario recompilado com P4_OPT=O3 e P4_PORT64_OPT=O3 (era O2; SDL ja era O3).
+export P4PC_AXRNA_REALTIME=1
+export P4PC_FEEDBACK_HALF=1
+export P4PC_INVALIDATE_DS=1
+export P4PC_FRAMES_IN_FLIGHT=2
+export P4PC_SPIN_US=0
 export P4PC_SPU_INTERP=linear
 export P4PC_FRAMERATE=30
 export P4PC_VSYNC=off

@@ -1,0 +1,193 @@
+diff --git a/src/platform/sound/axrna.c b/src/platform/sound/axrna.c
+index bf49da6..ac0bfb6 100644
+--- a/src/platform/sound/axrna.c
++++ b/src/platform/sound/axrna.c
+@@ -42,6 +42,7 @@
+  * Units: volume is 1/10 dB (0 = full), pan -15..15 per channel (ADXT_SetOutPan). */
+ #include <math.h>
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ #include "p4snd.h"
+@@ -155,6 +156,28 @@ static void axrna_report(AXRNA_OBJ *rna, uint32_t cnt)
+         return;
+     }
+     heard = rna->heard_start + (uint32_t)((uint64_t)blocks * (uint32_t)rna->sfreq * 512u / 48000u);
++    /* R36S port (P4PC_AXRNA_REALTIME=1): on a handheld that cannot hold 30 FPS the
++     * pass-count model above opens transfer room slower than the mixer consumes in
++     * real time, so the music stream starves even though decoded PCM is waiting in
++     * the joints (stream-gaps in the device log, callbacks never late). Report at
++     * least the mixer's real consumption minus the IOP start lag (~6.25 blocks),
++     * so each pass refills the ring up to the window. Monotonic and capped at
++     * written, like the model. Off by default: retail/lockstep runs keep the model. */
++    {
++        static int realtime = -1;
++        if (realtime < 0) {
++            const char *e = getenv("P4PC_AXRNA_REALTIME");
++            realtime = e != NULL && e[0] == '1';
++        }
++        if (realtime && rna->voice != NULL && rna->sfreq > 0) {
++            uint32_t lag = (uint32_t)((uint64_t)(uint32_t)rna->sfreq * 512u * 25u / (48000u * 4u));
++            uint32_t consumed = p4snd_stream_consumed(rna->voice);
++            uint32_t real = consumed > lag ? consumed - lag : 0;
++            if ((int32_t)(real - heard) > 0) {
++                heard = real;
++            }
++        }
++    }
+     if ((int32_t)(heard - written) > 0) {
+         heard = written;
+     }
+diff --git a/src/render/p4gl_context.c b/src/render/p4gl_context.c
+index e773fa1..8802e35 100644
+--- a/src/render/p4gl_context.c
++++ b/src/render/p4gl_context.c
+@@ -1372,6 +1372,23 @@ void p4gl_context_present(void)
+                     p4gl_glBlitFramebuffer(0, 0, (GLint)fw, (GLint)fh, dx, dy, dx + dw, dy + dh, GL_COLOR_BUFFER_BIT,
+                                            (uint32_t)dw == fw && (uint32_t)dh == fh ? GL_NEAREST : GL_LINEAR);
+                 }
++                /* R36S port (P4PC_INVALIDATE_DS=1): depth/stencil are never read
++                 * after the present; invalidating them lets the tile-based Mali
++                 * skip storing those tiles. Readback target first (combined
++                 * depth-stencil), then the window's own depth/stencil. */
++                {
++                    static int inv = -1;
++                    if (inv < 0) {
++                        const char *e = getenv("P4PC_INVALIDATE_DS");
++                        inv = e != NULL && e[0] == '1';
++                    }
++                    if (inv && p4gl_glInvalidateFramebuffer != NULL) {
++                        static const GLenum dsAtt[1] = {0x821Au /* GL_DEPTH_STENCIL_ATTACHMENT */};
++                        static const GLenum winAtt[2] = {0x1801u /* GL_DEPTH */, 0x1802u /* GL_STENCIL */};
++                        p4gl_glInvalidateFramebuffer(GL_READ_FRAMEBUFFER, 1, dsAtt);
++                        p4gl_glInvalidateFramebuffer(GL_DRAW_FRAMEBUFFER, 2, winAtt);
++                    }
++                }
+                 if (getenv("P4PC_CAPTURE_WINDOW") != NULL && capture) {
+                     captureWindow(frame, ww, wh);
+                 }
+diff --git a/src/render/p4gl_gl.c b/src/render/p4gl_gl.c
+index 8a41f7e..2d8a163 100644
+--- a/src/render/p4gl_gl.c
++++ b/src/render/p4gl_gl.c
+@@ -97,6 +97,7 @@ void (P4GL_APIENTRY *p4gl_glStencilFunc)(GLenum func, GLint ref, GLuint mask);
+ void (P4GL_APIENTRY *p4gl_glStencilOp)(GLenum sfail, GLenum zfail, GLenum zpass);
+ void (P4GL_APIENTRY *p4gl_glDepthMask)(GLboolean flag);
+ void (P4GL_APIENTRY *p4gl_glCullFace)(GLenum mode);
++void (P4GL_APIENTRY *p4gl_glInvalidateFramebuffer)(GLenum target, GLsizei numAttachments, const GLenum *attachments);
+ void (P4GL_APIENTRY *p4gl_glBlitFramebuffer)(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0, GLint dy0,
+                                GLint dx1, GLint dy1, GLbitfield mask, GLenum filter);
+ void (P4GL_APIENTRY *p4gl_glFrontFace)(GLenum mode);
+@@ -2402,6 +2403,8 @@ int p4gl_gl_load(void)
+         p4gl_glProgramBinary = (void (P4GL_APIENTRY *)(GLuint, GLenum, const void *, GLsizei))p4gl_win_proc("glProgramBinary");
+     }
+     sDeleteVertexArrays = (void (P4GL_APIENTRY *)(GLsizei, const GLuint *))p4gl_win_proc("glDeleteVertexArrays");
++    /* R36S port: optional (ES 3.0 / GL 4.3); NULL keeps the old path. */
++    p4gl_glInvalidateFramebuffer = (void (P4GL_APIENTRY *)(GLenum, GLsizei, const GLenum *))p4gl_win_proc("glInvalidateFramebuffer");
+     if (!missing) {
+         context_probe();
+         /* Player runs have no CI policy. A CI context is hardware or the nightly
+diff --git a/src/render/p4gl_gl.h b/src/render/p4gl_gl.h
+index cb3fe9b..84c1274 100644
+--- a/src/render/p4gl_gl.h
++++ b/src/render/p4gl_gl.h
+@@ -194,6 +194,7 @@ extern void (P4GL_APIENTRY *p4gl_glStencilFunc)(GLenum func, GLint ref, GLuint m
+ extern void (P4GL_APIENTRY *p4gl_glStencilOp)(GLenum sfail, GLenum zfail, GLenum zpass);
+ extern void (P4GL_APIENTRY *p4gl_glDepthMask)(GLboolean flag);
+ extern void (P4GL_APIENTRY *p4gl_glCullFace)(GLenum mode);
++extern void (P4GL_APIENTRY *p4gl_glInvalidateFramebuffer)(GLenum target, GLsizei numAttachments, const GLenum *attachments);
+ extern void (P4GL_APIENTRY *p4gl_glBlitFramebuffer)(GLint sx0, GLint sy0, GLint sx1, GLint sy1, GLint dx0,
+                                       GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter);
+ extern void (P4GL_APIENTRY *p4gl_glFrontFace)(GLenum mode);
+diff --git a/src/render/p4gl_raster.c b/src/render/p4gl_raster.c
+index a969c79..b5ab696 100644
+--- a/src/render/p4gl_raster.c
++++ b/src/render/p4gl_raster.c
+@@ -1364,6 +1364,21 @@ static void frameCopy(RasterSlot *s)
+             copyW = (int)nativeW;
+             copyH = 448;
+         }
++        /* R36S port (P4PC_FEEDBACK_HALF=1): keep the previous frame at half
++         * resolution. The copy is a fullscreen blit that forces a tile resolve
++         * on the Mali every present; half-res quarters its pixels and the
++         * afterimage/haze that samples it is soft by nature. */
++        {
++            static int half = -1;
++            if (half < 0) {
++                const char *e = getenv("P4PC_FEEDBACK_HALF");
++                half = e != NULL && e[0] == '1';
++            }
++            if (half && copyW > 2 && copyH > 2) {
++                copyW /= 2;
++                copyH /= 2;
++            }
++        }
+     }
+     p4gl_glGetIntegerv(0x8CAAu /* GL_READ_FRAMEBUFFER_BINDING */, &readFramebuffer);
+     p4gl_glGetIntegerv(0x8CA6u /* GL_DRAW_FRAMEBUFFER_BINDING */, &drawFramebuffer);
+diff --git a/src/render/p4gl_rt.c b/src/render/p4gl_rt.c
+index ea12201..ab49f37 100644
+--- a/src/render/p4gl_rt.c
++++ b/src/render/p4gl_rt.c
+@@ -98,7 +98,7 @@ typedef struct Chunk {
+     X(ColorMask) X(BlendEquation) X(BlendFuncSeparate) X(BlendColor) X(Uniform3f) X(Uniform3fv) X(Uniform4f) X(Uniform4fv) X(UniformMatrix3fv) \
+     X(UniformMatrix4fv) X(GenFramebuffers) X(BindFramebuffer) X(FramebufferTexture2D) X(CheckFramebufferStatus) X(ReadPixels) X(GenRenderbuffers) \
+     X(DeleteFramebuffers) X(DeleteRenderbuffers) X(BindRenderbuffer) X(RenderbufferStorage) X(FramebufferRenderbuffer) X(ProgramParameteri) X(GetProgramBinary) \
+-    X(ProgramBinary) X(CompressedTexImage2D)
++    X(ProgramBinary) X(CompressedTexImage2D) X(InvalidateFramebuffer)
+ 
+ static struct {
+ #define X(n) __typeof__(p4gl_gl##n) n;
+@@ -185,7 +185,7 @@ enum {
+ #define X(n, p, c, wl, u) OP_##n,
+     RT_SCALAR(X)
+ #undef X
+-    OP_TEXIMAGE, OP_TEXSUBIMAGE, OP_BUFFERDATA, OP_UNIFORMV, OP_DELETE, OP_REFILL, OP_SWAP, OP_SWAPINT, OP_RPC, OP_PIXELSTORE, OP_BINDFRAMEBUFFER, OP_REBIND, OP_TARGETCHECK, OP_RINGPUT, OP_COMPTEXIMAGE
++    OP_TEXIMAGE, OP_TEXSUBIMAGE, OP_BUFFERDATA, OP_UNIFORMV, OP_DELETE, OP_REFILL, OP_SWAP, OP_SWAPINT, OP_RPC, OP_PIXELSTORE, OP_BINDFRAMEBUFFER, OP_REBIND, OP_TARGETCHECK, OP_RINGPUT, OP_COMPTEXIMAGE, OP_INVALIDATE
+ };
+ 
+ /* Calls that wait for the render thread. The caller's stack holds the arguments and the result. */
+@@ -252,7 +252,7 @@ static const char *const kOpName[] = {
+ #define X(n, p, c, wl, u) #n,
+     RT_SCALAR(X)
+ #undef X
+-    "TexImage", "TexSubImage", "BufferData", "UniformV", "Delete", "Refill", "Swap", "SwapInt", "Rpc", "PixelStore", "BindFramebuffer", "Rebind", "TargetCheck", "RingPut", "CompTexImage"
++    "TexImage", "TexSubImage", "BufferData", "UniformV", "Delete", "Refill", "Swap", "SwapInt", "Rpc", "PixelStore", "BindFramebuffer", "Rebind", "TargetCheck", "RingPut", "CompTexImage", "Invalidate"
+ };
+ 
+ #ifdef P3_GL_TRACE
+@@ -559,6 +559,20 @@ static int unpack_bytes(GLenum format, GLenum type, GLsizei w, GLsizei h, size_t
+ RT_SCALAR(X)
+ #undef X
+ 
++/* R36S port: glInvalidateFramebuffer with up to 2 attachments, recorded as scalars. */
++static void P4GL_APIENTRY rt_InvalidateFramebuffer(GLenum target, GLsizei n, const GLenum *att)
++{
++    if (R.InvalidateFramebuffer == NULL) {
++        return;
++    }
++    if (!S.on) {
++        R.InvalidateFramebuffer(target, n, att);
++        return;
++    }
++    REC(OP_INVALIDATE, target, wi(n > 2 ? 2 : n), wi(n > 0 && att != NULL ? (int64_t)att[0] : 0),
++        wi(n > 1 && att != NULL ? (int64_t)att[1] : 0));
++}
++
+ static void P4GL_APIENTRY rt_BindFramebuffer(GLenum target, GLuint fb)
+ {
+     if (!S.on) {
+@@ -1686,6 +1700,12 @@ static RT_NOINLINE void exec_chunk(Chunk *c)
+         RT_SCALAR(X)
+ #undef X
+         case OP_BINDFRAMEBUFFER: R.BindFramebuffer((GLenum)w[0], (GLuint)w[1]); break;
++        case OP_INVALIDATE:
++            if (R.InvalidateFramebuffer != NULL) {
++                const GLenum att[2] = {(GLenum)w[2], (GLenum)w[3]};
++                R.InvalidateFramebuffer((GLenum)w[0], (GLsizei)w[1], att);
++            }
++            break;
+         case OP_PIXELSTORE: R.PixelStorei((GLenum)w[0], (GLint)w[1]); break;
+         case OP_TEXIMAGE:
+             R.TexImage2D((GLenum)w[0], (GLint)w[1], (GLint)w[2], (GLsizei)w[3], (GLsizei)w[4], (GLint)w[5], (GLenum)w[6], (GLenum)w[7],

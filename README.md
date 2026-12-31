@@ -39,6 +39,17 @@ de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
 Na linha dos ports nativos do R36S (ex.: o Persona 4 Golden do NextOS, cuja
 camada de plataforma o Orpheus herda via Izanagi):
 
+- **Patches nossos no Orpheus** (v0.4.0, `patches/orpheus-r36s-perf.patch`,
+  todos atrás de env): áudio em tempo real (`P4PC_AXRNA_REALTIME=1` — o stream
+  de música parava de secar só quando o FPS voltava a 30, porque o modelo IOP
+  abria espaço de transferência no ritmo dos passes do jogo, não no consumo
+  real do mixer; buffer maior não curava), frame anterior em meia resolução
+  (`P4PC_FEEDBACK_HALF=1`, a cópia fullscreen de feedback cai a 1/4 dos
+  pixels), invalidação de depth/stencil após o present
+  (`P4PC_INVALIDATE_DS=1`, o Mali tile-based não armazena tiles mortos) e
+  fence por frame regulando a fila GPU (`P4PC_FRAMES_IN_FLIGHT=2`);
+- **Binário em O3** (v0.4.0; `P4_OPT`/`P4_PORT64_OPT`, era O2 — o SDL já era
+  O3), com as guardas no-FMA/UB do Orpheus conferindo o resultado;
 - **Resolução interna 480×336** (v0.3.1) em tela 640×480 4:3: 56% dos pixels
   de 640×448, menos fill/blit/feedback fullscreen na Mali-G31 (tile-based).
   Custo: imagem um pouco mais suave no upscale, texto menos nítido;
@@ -90,7 +101,7 @@ sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s-v0.3.1.zip`. Compilar não precisa de nenhum
+cartão, e em `persona3fes-r36s-v0.4.0.zip`. Compilar não precisa de nenhum
 arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
@@ -103,9 +114,11 @@ arquivo do jogo; para rodar, só a sua ISO.
   e as cutscenes rodaram perfeitas**. Na v0.3.0 os diálogos ficaram muito
   melhores, mas áreas pesadas caíam para 15–21 FPS com áudio picotado e menus
   travando; os logs mostraram espera de GPU/swap (CPU do jogo a 16–33%), e a
-  **v0.3.1** ataca isso (resolução interna menor, sem vsync, cache de
-  rasters, render thread mais profunda, buffer de áudio maior). O reteste no
-  aparelho é quem confirma.
+  **v0.3.1** atacou isso (resolução interna menor, sem vsync, cache de
+  rasters, render thread mais profunda, buffer de áudio maior): a imagem mais
+  suave não incomodou, mas o áudio seguiu picotando e o FPS instável. A
+  **v0.4.0** vai à causa no código (patches de áudio/feedback/invalidação,
+  fence por frame e binário O3). O reteste no aparelho é quem confirma.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
   demais pelo patch de tradução; nesse caso, o log diz o motivo.
 
