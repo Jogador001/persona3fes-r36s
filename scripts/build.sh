@@ -58,6 +58,38 @@ import os, sys
 args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
         else a.replace("cortex-a35", "cortex_a35")
         for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+# LLVM IR (-x ir, gerado pelo ee_float_cc/unit64): o zig cc nao aceita; o clang
+# real compila o objeto (sem simbolos de libc versionados; o link final e do zig).
+# Compilar/preprocessar: clang real com headers do host (o gen_port do Orpheus
+# confere um censo de matches que muda com os headers do zig). So o LINK final
+# vai pelo zig, que e quem fixa as versoes GLIBC_2.30 dos simbolos.
+if any(a in ("-c", "-E", "-S", "-emit-llvm", "-fsyntax-only") or a.startswith("-print-") for a in sys.argv[1:]):
+    real = os.environ.get("REAL_CLANG", "")
+    if not real:
+        me = os.path.realpath(__file__)
+        for d in os.environ.get("PATH", "").split(":"):
+            cand = os.path.join(d, "clang")
+            if os.path.isfile(cand) and os.access(cand, os.X_OK) and os.path.realpath(cand) != me:
+                real = cand
+                break
+    if not real:
+        sys.exit("wrapper: clang real nao encontrado (defina REAL_CLANG)")
+    os.execv(real, ["clang"] + [a for a in sys.argv[1:] if a != "-fuse-ld=lld"])
+_langs = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "-x"]
+_langs += [a[2:] for a in sys.argv if a.startswith("-x") and len(a) > 2]
+if any(l not in ("c", "c++", "assembler", "assembler-with-cpp", "none") for l in _langs) \
+        or any(a.startswith("-emit-ast") or a.startswith("-ast-") for a in sys.argv):
+    real = os.environ.get("REAL_CLANG", "")
+    if not real:
+        me = os.path.realpath(__file__)
+        for d in os.environ.get("PATH", "").split(":"):
+            cand = os.path.join(d, "clang")
+            if os.path.isfile(cand) and os.access(cand, os.X_OK) and os.path.realpath(cand) != me:
+                real = cand
+                break
+    if not real:
+        sys.exit("wrapper: clang real nao encontrado (defina REAL_CLANG)")
+    os.execv(real, ["clang"] + [a for a in sys.argv[1:] if a != "-fuse-ld=lld"])
 if not any(a.startswith("--target=") or a == "-target" for a in args):
     args = ["--target=aarch64-linux-gnu.2.30"] + args
 os.execv("$work/zig/zig", ["zig", "cc"] + args)
@@ -70,6 +102,38 @@ import os, sys
 args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
         else a.replace("cortex-a35", "cortex_a35")
         for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+# LLVM IR (-x ir, gerado pelo ee_float_cc/unit64): o zig cc nao aceita; o clang
+# real compila o objeto (sem simbolos de libc versionados; o link final e do zig).
+# Compilar/preprocessar: clang real com headers do host (o gen_port do Orpheus
+# confere um censo de matches que muda com os headers do zig). So o LINK final
+# vai pelo zig, que e quem fixa as versoes GLIBC_2.30 dos simbolos.
+if any(a in ("-c", "-E", "-S", "-emit-llvm", "-fsyntax-only") or a.startswith("-print-") for a in sys.argv[1:]):
+    real = os.environ.get("REAL_CLANG", "")
+    if not real:
+        me = os.path.realpath(__file__)
+        for d in os.environ.get("PATH", "").split(":"):
+            cand = os.path.join(d, "clang")
+            if os.path.isfile(cand) and os.access(cand, os.X_OK) and os.path.realpath(cand) != me:
+                real = cand
+                break
+    if not real:
+        sys.exit("wrapper: clang real nao encontrado (defina REAL_CLANG)")
+    os.execv(real, ["clang"] + [a for a in sys.argv[1:] if a != "-fuse-ld=lld"])
+_langs = [sys.argv[i + 1] for i, a in enumerate(sys.argv[:-1]) if a == "-x"]
+_langs += [a[2:] for a in sys.argv if a.startswith("-x") and len(a) > 2]
+if any(l not in ("c", "c++", "assembler", "assembler-with-cpp", "none") for l in _langs) \
+        or any(a.startswith("-emit-ast") or a.startswith("-ast-") for a in sys.argv):
+    real = os.environ.get("REAL_CLANG", "")
+    if not real:
+        me = os.path.realpath(__file__)
+        for d in os.environ.get("PATH", "").split(":"):
+            cand = os.path.join(d, "clang")
+            if os.path.isfile(cand) and os.access(cand, os.X_OK) and os.path.realpath(cand) != me:
+                real = cand
+                break
+    if not real:
+        sys.exit("wrapper: clang real nao encontrado (defina REAL_CLANG)")
+    os.execv(real, ["clang"] + [a for a in sys.argv[1:] if a != "-fuse-ld=lld"])
 if not any(a.startswith("--target=") or a == "-target" for a in args):
     args = ["--target=aarch64-linux-gnu.2.30"] + args
 os.execv("$work/zig/zig", ["zig", "c++"] + args)

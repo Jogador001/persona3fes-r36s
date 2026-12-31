@@ -67,7 +67,7 @@ Start/Select normais). Dá para remapear em `conf/Orpheus/Persona3FES/orpheus.in
 
 ## Idioma: o idioma da ISO
 
-Não há seletor de idioma. **O jogo fala a língua da ISO que você colocou:**
+Não há menu de idioma. **O jogo fala a língua da ISO que você colocou:**
 
 - ISO americana limpa (`SLUS-21621`) → **inglês**
 - ISO modificada com tradução PT-BR (base americana) → **português**
