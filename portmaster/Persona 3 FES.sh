@@ -28,7 +28,7 @@ cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-echo "== Persona 3 FES (Orpheus) R36S v0.3.0 =="
+echo "== Persona 3 FES (Orpheus) R36S v0.3.1 =="
 echo "data: $(date)"
 echo "sistema: $(uname -a)"
 echo "CFW: $CFW_NAME  arch: $DEVICE_ARCH  tela: ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
@@ -125,12 +125,14 @@ unset SDL_AUDIODRIVER
 export P4PC_PACING=carry
 export P4PC_PACE_LOG=1
 export P4PC_RENDER_THREAD=1
-export P4PC_RENDER_THREAD_DEPTH=2
-# Audio: buffer do dispositivo maior (2048 quadros ~= 43 ms a 48 kHz) para o
-# ALSA nao secar entre callbacks quando a CPU esta ocupada desenhando -- era o
-# picotado. Custo: ~20 ms a mais de latencia de audio, imperceptivel aqui.
+export P4PC_RENDER_THREAD_DEPTH=3
+# Audio: buffer do dispositivo maior (4096 quadros ~= 85 ms a 48 kHz). No log
+# da v0.3.0 os callbacks nunca atrasaram (late=0), mas o stream de musica
+# secava (stream-gaps) porque o produtor anda no ritmo dos quadros: a cura
+# principal e o FPS subir; o buffer maior amortece os picos. Custo: latencia
+# de audio maior. SPU linear = mixer mais barato que o gaussiano do PS2.
 # (audio.latency do Orpheus so afeta Android; no Linux quem manda e este hint.)
-export SDL_AUDIO_DEVICE_SAMPLE_FRAMES=2048
+export SDL_AUDIO_DEVICE_SAMPLE_FRAMES=4096
 
 # Otimizacoes (referencia: ports nativos do R36S, ex. Persona 4 Golden/NextOS):
 # resolucao nativa do jogo 640x448 em tela 640x480 4:3, 30 FPS, vsync, cache de
@@ -142,11 +144,27 @@ export P4PC_WINDOW_W=640
 export P4PC_WINDOW_H=480
 export P4PC_ASPECT="4:3"
 export P4PC_PRESENT_FIT="4:3"
-# scale:1 = grade exata do PS2 (640x448). "native" seguiria o retangulo
-# encaixado na tela (640x480) e desenharia pixels a mais sem ganho visual.
-export P4PC_RESOLUTION=scale:1
+# --- Desempenho (v0.3.1): logs reais da v0.3.0 no R36S do Carlos ---
+# Dialogos a 30 FPS, mas areas pesadas a 15-21 FPS com busy da thread do jogo
+# de so 16-33% e tempos de quadro quantizados (47/57/66/76 ms = multiplos do
+# refresh de 106,7 Hz do painel): o gargalo e espera de GPU/swap/driver Mali
+# (render thread), nao CPU do jogo saturada. O audio picota junto: o stream
+# de musica seca quando os quadros atrasam (stream-gaps no log, callbacks
+# late=0). Alavancas, todas de launcher:
+# - P4PC_RASTER_CACHE=1: cache de uploads de textura/fonte identicos (menu/UI
+#   reenviava os mesmos rasters todo quadro); igualdade exata verificada.
+# - Resolucao interna 480x336 (75% linear, 56% dos pixels de 640x448): menos
+#   fill/blit/feedback fullscreen no Mali tile-based. Custo: imagem um pouco
+#   mais suave no upscale p/ 640x480; texto perde um pouco de nitidez.
+# - P4PC_VSYNC=off: sem esperar o blank de 106,7 Hz no swap (quantizava o
+#   quadro e bloqueava no driver); o pacing carry segura os 30 Hz pelo
+#   relogio. Risco: tearing, improvavel no flip do KMSDRM.
+# - Render thread depth 3 (acima): absorve engasgo maior; +1 quadro latencia.
+export P4PC_RASTER_CACHE=1
+export P4PC_RESOLUTION=480x336
+export P4PC_SPU_INTERP=linear
 export P4PC_FRAMERATE=30
-export P4PC_VSYNC=on
+export P4PC_VSYNC=off
 export P4PC_UPDATE_CHECK=0
 export MESA_SHADER_CACHE_DIR="$CONFDIR/mesa-cache"
 export MESA_SHADER_CACHE_MAX_SIZE=64M
@@ -168,6 +186,8 @@ for gov in /sys/class/devfreq/*mali*/governor /sys/class/devfreq/*gpu*/governor;
   echo performance | $ESUDO tee "$gov" >/dev/null 2>&1 || true
 done
 echo "governors: $(for g in /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor /sys/class/devfreq/*mali*/governor; do [ -f "$g" ] && echo "$g=$(cat "$g" 2>/dev/null)"; done)"
+echo "freq CPU: $(for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq; do [ -f "$f" ] && echo "$f=$(cat "$f" 2>/dev/null)"; done)"
+echo "devfreq: $(ls /sys/class/devfreq/ 2>/dev/null)"
 restore_governor() {
   for pair in $GOV_SAVED; do
     echo "${pair#*=}" | $ESUDO tee "${pair%%=*}" >/dev/null 2>&1 || true
@@ -179,8 +199,11 @@ $ESUDO chmod +x "$GAMEDIR/p3pc.${DEVICE_ARCH}"
 $GPTOKEYB "p3pc.${DEVICE_ARCH}" &
 pm_platform_helper "$GAMEDIR/p3pc.${DEVICE_ARCH}"
 
+NICE=""
+nice -n -5 true 2>/dev/null && NICE="nice -n -5"
+echo "prioridade: ${NICE:-normal}"
 START=$(date +%s)
-SDL_VIDEODRIVER=kmsdrm ./p3pc.${DEVICE_ARCH}
+SDL_VIDEODRIVER=kmsdrm $NICE ./p3pc.${DEVICE_ARCH}
 RC=$?
 ELAPSED=$(( $(date +%s) - START ))
 echo "p3pc (kmsdrm) saiu com codigo $RC apos ${ELAPSED}s"
@@ -191,14 +214,14 @@ if [ "$RC" -ne 0 ] && [ "$ELAPSED" -lt 20 ] && { [ "$EGL_ALT" != "$EGL_LIB" ] ||
   echo "tentando de novo (kmsdrm) com EGL/GLES alternativos..."
   set_gpu_libs "$EGL_ALT" "$GLES_ALT"
   START=$(date +%s)
-  SDL_VIDEODRIVER=kmsdrm ./p3pc.${DEVICE_ARCH}
+  SDL_VIDEODRIVER=kmsdrm $NICE ./p3pc.${DEVICE_ARCH}
   RC=$?
   ELAPSED=$(( $(date +%s) - START ))
   echo "p3pc (kmsdrm alternativo) saiu com codigo $RC apos ${ELAPSED}s"
 fi
 if [ "$RC" -ne 0 ] && [ "$ELAPSED" -lt 20 ]; then
   echo "tentando de novo com driver de video SDL automatico..."
-  ./p3pc.${DEVICE_ARCH}
+  $NICE ./p3pc.${DEVICE_ARCH}
   RC=$?
   echo "p3pc (automatico) saiu com codigo $RC"
 fi

@@ -31,68 +31,7 @@ Este repositório contém **só o trabalho do port para o portátil**:
 Não contém: código do jogo, ISO, ROM, arquivos da tradução, saves ou binários.
 O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 
-
-![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o idioma é o da ISO](docs/images/arquitetura.png)
-
-![Verificação do binário compilado: ELF ARM aarch64, Orpheus v0.4.1 executando via qemu, piso de glibc 2.30 e guardas do Orpheus aprovadas](docs/images/verificacao.png)
-
-## Como jogar
-
-1. Baixe o `persona3fes-r36s-vX.Y.Z.zip` na aba
-   **[Releases](https://github.com/Jogador001/persona3fes-r36s/releases)**.
-2. Faça **backup do cartão** do R36S antes de qualquer teste.
-3. Descompacte e copie para a pasta `ports/` do cartão:
-   - `Persona 3 FES.sh` (um item só na lista de Ports)
-   - a pasta `persona3fes/`
-4. Coloque a **ISO da sua cópia** do Persona 3 FES (~4,6 GB, qualquer nome
-   `.iso`/`.ISO`) em `ports/persona3fes/gamedata/`. Mantenha a ISO lá: o jogo
-   lê dela toda vez.
-5. Abra **Persona 3 FES** na lista de Ports — ele entra direto no jogo.
-   Sair: **Select + Start**.
-6. Se der problema, os logs ficam em `ports/persona3fes/log.txt` e
-   `ports/persona3fes/orpheus.log`.
-
-Para atualizar, baixe a release nova e copie por cima, mantendo a sua ISO em
-`gamedata/` e a pasta `conf/` (saves e configurações).
-
-Controles: mapeamento posicional (botão de baixo = Cross/confirmar, direito =
-Circle, esquerdo = Square, cima = Triangle; ombros = L1/R1, gatilhos = L2/R2,
-Start/Select normais). Dá para remapear em `conf/Orpheus/Persona3FES/orpheus.ini`
-(chaves `input.pad.*`).
-
-## Idioma: o idioma da ISO
-
-Não há menu de idioma. **O jogo fala a língua da ISO que você colocou:**
-
-- ISO americana limpa (`SLUS-21621`) → **inglês**
-- ISO modificada com tradução PT-BR (base americana) → **português**
-- ISO modificada em qualquer outra língua a partir da americana → aquela língua
-
-Trocou a ISO, trocou o idioma. Os arquivos de tradução não vão neste
-repositório nem no pacote — são dados do jogo e trabalho das equipes de
-tradução; cada jogador usa a ISO da própria cópia.
-
-## Compatibilidade
-
-### ISOs
-
-| ISO | Funciona? | Por quê |
-|---|---|---|
-| Persona 3 FES **americano** (`SLUS-21621`), limpo | ✅ | é o executável da descompilação do Orpheus |
-| FES americano **modificado/traduzido** (PT-BR etc.), executável intacto | ✅ | mesma base; o idioma vem da ISO |
-| FES **japonês** ou **europeu** | ❌ | executável diferente; exigiria outra descompilação |
-| **Persona 3** original (sem FES) | ❌ | outro jogo/executável |
-| `.bin/.cue`, `.chd`, `.cso` | ⚠️ | converta para `.iso` simples (setores de 2048 bytes) antes |
-
-"Universal" tem esse limite honesto: o port roda o código do jogo americano
-recompilado, então nenhuma configuração faz outra região funcionar. Dentro da
-base americana, qualquer nome de arquivo serve e modificações são bem-vindas.
-
-### Firmwares (R36S e clones RK3326)
-
-O binário e as bibliotecas miram **glibc 2.30**, o piso do ArkOS clássico,
-então o mesmo pacote serve para **ArkOS, dArkOSRE, ROCKNIX** e derivados com
-PortMaster em aarch64. Se o KMSDRM falhar logo na abertura em alguma variante
+Se o KMSDRM falhar logo na abertura em alguma variante
 de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
 
 ## Otimizações
@@ -100,9 +39,16 @@ de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
 Na linha dos ports nativos do R36S (ex.: o Persona 4 Golden do NextOS, cuja
 camada de plataforma o Orpheus herda via Izanagi):
 
-- **Resolução nativa do jogo** (`scale:1`, 640×448) em tela 640×480 4:3, sem
-  upscale interno — a Mali-G31 desenha só os pixels que o jogo pede;
-- **30 FPS com vsync**, o ritmo original do jogo, sem modo 60 Hz experimental;
+- **Resolução interna 480×336** (v0.3.1) em tela 640×480 4:3: 56% dos pixels
+  de 640×448, menos fill/blit/feedback fullscreen na Mali-G31 (tile-based).
+  Custo: imagem um pouco mais suave no upscale, texto menos nítido;
+- **30 FPS sem vsync** (v0.3.1), o ritmo original do jogo segurado pelo pacing
+  `carry` no relógio, sem esperar o blank do painel de 106,7 Hz no swap —
+  nos logs da v0.3.0 os tempos de quadro vinham quantizados (47/57/66/76 ms)
+  com a CPU do jogo folgada: era espera de GPU/swap, não CPU saturada;
+- **Cache de rasters** (`P4PC_RASTER_CACHE=1`, v0.3.1): uploads de textura e
+  fonte idênticos (menu/UI) são reaproveitados em vez de reenviados todo
+  quadro, com igualdade exata verificada;
 - **Frame pacing `carry` + render thread** (v0.3.0): no primeiro teste real as
   cutscenes ficaram perfeitas, mas a gameplay ficou lenta e o áudio picotado.
   A causa era o launcher definir `SDL_AUDIODRIVER=alsa`: o Orpheus trata
@@ -110,8 +56,8 @@ camada de plataforma o Orpheus herda via Izanagi):
   (quadro com mais de 16,7 ms de CPU despenca de 30 para 15–20 FPS) com a
   render thread desligada. A v0.3.0 não define a variável (o SDL3 do pacote só
   tem ALSA mesmo), força `P4PC_PACING=carry` e a render thread com
-  profundidade 2, e pede um buffer de áudio maior ao ALSA (2048 quadros,
-  ~43 ms) para não picotar quando a CPU está desenhando. O log passa a trazer
+  profundidade 3 (v0.3.1; era 2), e pede um buffer de áudio maior ao ALSA
+  (4096 quadros, ~85 ms, v0.3.1) para não picotar quando a CPU está desenhando. O log passa a trazer
   linhas `p4diag: perf` a cada 10 s (FPS e ocupação de CPU por área) para
   medir o próximo teste — nada aparece na tela;
 - **Governor de CPU e de GPU em performance** durante o jogo, restaurando o
@@ -144,7 +90,7 @@ sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s-v0.3.0.zip`. Compilar não precisa de nenhum
+cartão, e em `persona3fes-r36s-v0.3.1.zip`. Compilar não precisa de nenhum
 arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
@@ -154,9 +100,12 @@ arquivo do jogo; para rodar, só a sua ISO.
 - **Teste em aparelho real (dArkOSRE, ISO PT-BR)**: na v0.2.0 o jogo entrou,
   mas fechou em tela preta porque o SDL3 não achou as bibliotecas EGL/GLES do
   firmware; a v0.2.1 corrigiu a detecção e, no reteste, o jogo **abriu direto
-  e as cutscenes rodaram perfeitas**. O que
-  ainda falta: o gameplay 3D está **lento, com o áudio picotado**, no
-  Cortex-A35 — a otimização disso é o foco da v0.3.0.
+  e as cutscenes rodaram perfeitas**. Na v0.3.0 os diálogos ficaram muito
+  melhores, mas áreas pesadas caíam para 15–21 FPS com áudio picotado e menus
+  travando; os logs mostraram espera de GPU/swap (CPU do jogo a 16–33%), e a
+  **v0.3.1** ataca isso (resolução interna menor, sem vsync, cache de
+  rasters, render thread mais profunda, buffer de áudio maior). O reteste no
+  aparelho é quem confirma.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
   demais pelo patch de tradução; nesse caso, o log diz o motivo.
 
