@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build reproduzivel do Persona 3 FES (Orpheus) para o R36S (Linux aarch64, dArkOSRE).
+# Build reproduzivel do Persona 3 FES (Orpheus) para o R36S (Linux aarch64,
+# piso de glibc 2.30: ArkOS classico, dArkOSRE, ROCKNIX e derivados).
 #
 #   sh scripts/build.sh
 #
@@ -13,6 +14,8 @@ work=$here/work
 mkdir -p "$work"
 
 ORPHEUS_COMMIT=56393ec
+ZIG_VER=0.15.1
+ZIG_SHA=c61c5da6edeea14ca51ecd5e4520c6f4189ef5250383db33d01848293bfafe05
 P4DECOMP_COMMIT=3a2814000d25d16a1aba5ece57d9a098814b0ccc
 IZANAGI_COMMIT=5aea509f6fc47167f1119f420d34b235dd32b802
 
@@ -36,6 +39,50 @@ if [ ! -d "$work/izroot" ]; then
   git -C "$work/izanagi" archive "$IZANAGI_COMMIT" | tar -x -C "$work/izroot"
 fi
 
+# ---- zig (compilador com piso de glibc 2.30) + wrappers clang/gcc
+# O binario e as libs miram glibc 2.30 para rodar tambem no ArkOS classico,
+# nao so em firmwares novos (dArkOSRE/ROCKNIX). O zig gera os stubs versionados.
+if [ ! -x "$work/zig/zig" ]; then
+  mkdir -p "$work/zig-dl"
+  curl -fsSL -o "$work/zig-dl/zig.tar.xz" \
+    "https://ziglang.org/download/$ZIG_VER/zig-x86_64-linux-$ZIG_VER.tar.xz"
+  echo "$ZIG_SHA  $work/zig-dl/zig.tar.xz" | sha256sum -c - >/dev/null
+  tar -xJf "$work/zig-dl/zig.tar.xz" -C "$work/zig-dl" --strip-components=1
+  mv "$work/zig-dl" "$work/zig"
+fi
+mkdir -p "$work/bin"
+for w in clang aarch64-linux-gnu-gcc; do
+  cat > "$work/bin/$w" <<WRAP
+#!/usr/bin/env python3
+import os, sys
+args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
+        else a.replace("cortex-a35", "cortex_a35")
+        for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+if not any(a.startswith("--target=") or a == "-target" for a in args):
+    args = ["--target=aarch64-linux-gnu.2.30"] + args
+os.execv("$work/zig/zig", ["zig", "cc"] + args)
+WRAP
+done
+for w in clang++ aarch64-linux-gnu-g++; do
+  cat > "$work/bin/$w" <<WRAP
+#!/usr/bin/env python3
+import os, sys
+args = ["--target=aarch64-linux-gnu.2.30" if a == "--target=aarch64-linux-gnu"
+        else a.replace("cortex-a35", "cortex_a35")
+        for a in sys.argv[1:] if a != "-fuse-ld=lld"]
+if not any(a.startswith("--target=") or a == "-target" for a in args):
+    args = ["--target=aarch64-linux-gnu.2.30"] + args
+os.execv("$work/zig/zig", ["zig", "c++"] + args)
+WRAP
+done
+for t in ar ranlib objcopy; do
+  printf '#!/bin/sh\nexec "%s/zig/zig" %s "$@"\n' "$work" "$t" > "$work/bin/aarch64-linux-gnu-$t"
+done
+printf '#!/bin/sh\nexec aarch64-linux-gnu-strip "$@"\n' > "$work/bin/aarch64-linux-gnu-strip"
+chmod +x "$work/bin/"*
+export PATH="$work/bin:$PATH"
+export ZIG_WRAP_DIR="$work/bin"
+
 # ---- Dependencias aarch64 (SDL3 KMSDRM/GLES/ALSA + FFmpeg minimo)
 ORPHEUS_DIR="$work/Orpheus" sh "$here/scripts/build-deps-aarch64.sh" "$work/deps-aarch64"
 
@@ -48,8 +95,8 @@ cmake -S "$work/Orpheus" -B "$work/build-r36s" -G Ninja \
   -DP3_P4RW_IZANAGI="$work/izroot" \
   -DP3_MODAPI=OFF \
   -DP3_CENSUS_CHECK=off
-ninja -C "$work/build-r36s" -j2 p3pc
+ninja -C "$work/build-r36s" p3pc
 
 # ---- Pacote PortMaster
-sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote"
-echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s.zip"
+sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote" v0.2.0
+echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s-v0.2.0.zip"

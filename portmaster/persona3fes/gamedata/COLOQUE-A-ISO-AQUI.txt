@@ -1,10 +1,20 @@
 Coloque nesta pasta (ports/persona3fes/gamedata/) a ISO da sua copia de
-Shin Megami Tensei: Persona 3 FES (PS2, versao americana SLUS-21621).
+Shin Megami Tensei: Persona 3 FES (PS2). O port abre direto no jogo, sem menu.
 
-- Um unico arquivo .iso (cerca de 4,6 GB). Mantenha a ISO aqui: o jogo le dela toda vez que abre.
-- A sua ISO com traducao PT-BR pode ser testada do jeito que esta. Se o Orpheus recusar
-  (mensagem de disco nao aceito no log), o caminho e a ISO americana limpa da sua copia
-  nesta pasta, e a traducao entra depois como arquivos de mod.
+IDIOMA = IDIOMA DA ISO
+- ISO americana limpa (SLUS-21621): jogo em ingles.
+- ISO modificada com traducao PT-BR (base americana): jogo em portugues.
+Nao existe seletor de idioma: trocou a ISO, trocou o idioma.
+
+COMPATIBILIDADE
+- Funciona: Persona 3 FES americano (SLUS-21621), limpo ou modificado/traduzido
+  a partir dele, com o executavel original intacto. Qualquer nome de arquivo
+  .iso ou .ISO serve (cerca de 4,6 GB). Mantenha a ISO aqui: o jogo le dela
+  toda vez que abre.
+- Nao funciona: versoes japonesa e europeia do FES e o Persona 3 original.
+  O executavel delas e outro e a descompilacao do Orpheus e so a do americano;
+  nenhuma configuracao muda isso.
+
 - Nao renomeie a pasta persona3fes nem o arquivo "Persona 3 FES.sh".
 - Sair do jogo: Select + Start.
 - Se der problema, mande de volta os arquivos log.txt e orpheus.log da pasta persona3fes.

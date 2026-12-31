@@ -1,16 +1,22 @@
-![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, seletor English/Português](docs/images/banner.png)
+![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, abre direto no jogo](docs/images/banner.png)
 
 # Persona 3 FES no R36S (persona3fes-r36s)
 
 Port nativo de **Shin Megami Tensei: Persona 3 FES** para o console portátil **R36S**
-(Rockchip RK3326, Cortex-A35, Mali-G31, 1 GB de RAM, tela 640×480), rodando
-**dArkOSRE** e entregue no formato **PortMaster**.
+(Rockchip RK3326, Cortex-A35, Mali-G31, 1 GB de RAM, tela 640×480), entregue no
+formato **PortMaster**. **Sem interface e sem menu: abriu o item na lista de
+Ports, o jogo começa.** O idioma é o da sua ISO.
+
+Baixe o pacote pronto na aba **[Releases](https://github.com/Jogador001/persona3fes-r36s/releases)**
+e acompanhe as atualizações por lá.
 
 > **English summary:** a native Linux aarch64 build of the Orpheus Persona 3 FES port
-> for the R36S handheld (dArkOSRE + PortMaster), with an English/Português language
-> selector. Bring your own USA disc image (`SLUS-21621`); no game data is included.
-> This repository contains only the handheld porting work (patch, build scripts,
-> PortMaster launcher) — the game port itself is [Orpheus](https://github.com/Raikaru/Orpheus).
+> for the R36S handheld (PortMaster, glibc 2.30 floor: ArkOS, dArkOSRE, ROCKNIX...).
+> No interface — it boots straight into the game, and the language is whatever your
+> disc image is. Bring your own USA disc image (`SLUS-21621`, clean or modified from
+> it, e.g. a PT-BR translation); no game data is included. This repository contains
+> only the handheld porting work (patch, build scripts, PortMaster launcher) — the
+> game port itself is [Orpheus](https://github.com/Raikaru/Orpheus).
 
 Este repositório contém **só o trabalho do port para o portátil**:
 
@@ -18,94 +24,126 @@ Este repositório contém **só o trabalho do port para o portátil**:
   Orpheus (ele já tinha Windows x64/i386, Linux x86-64/i386 e Android ARM64),
   reaproveitando o modelo de memória de 64 bits do Android/Linux x64;
 - `scripts/` — build reproduzível das dependências (SDL3 com KMSDRM/GLES/ALSA e o
-  FFmpeg mínimo, nas versões fixadas pelo Orpheus) e do jogo;
-- `portmaster/` — launcher do PortMaster com seletor de idioma English/Português.
+  FFmpeg mínimo, nas versões fixadas pelo Orpheus) e do jogo, com piso de
+  **glibc 2.30** via zig, para rodar do ArkOS clássico aos firmwares novos;
+- `portmaster/` — um único launcher do PortMaster que abre direto no jogo.
 
 Não contém: código do jogo, ISO, ROM, arquivos da tradução, saves ou binários.
 O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 
-## Como funciona
+## Capturas
 
-![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o seletor alterna English (ISO limpa) e Português (ISO + mod)](docs/images/arquitetura.png)
+*Em breve: fotos reais do jogo rodando no R36S, depois do primeiro teste no
+aparelho. Por enquanto, só arte e diagramas originais deste projeto — nenhum
+asset do jogo é distribuído aqui.*
 
-![Verificação do binário compilado: ELF ARM aarch64, Orpheus v0.4.1 executando via qemu, checagem de mods OK e guardas do Orpheus aprovadas](docs/images/verificacao.png)
+![Diagrama: sua ISO americana alimenta o Orpheus, o alvo ARM64 deste repositório compila para o Cortex-A35, SDL3/FFmpeg falam com tela e áudio, e o jogo roda no R36S via PortMaster; o idioma é o da ISO](docs/images/arquitetura.png)
 
-*As imagens acima são arte e diagramas originais deste projeto. Capturas reais do
-jogo rodando no aparelho entram aqui depois do primeiro teste no R36S — nenhum
-asset do jogo é distribuído neste repositório.*
+![Verificação do binário compilado: ELF ARM aarch64, Orpheus v0.4.1 executando via qemu, piso de glibc 2.30 e guardas do Orpheus aprovadas](docs/images/verificacao.png)
 
 ## Como jogar
 
-1. Faça **backup do cartão** do R36S antes de qualquer teste.
-2. Copie para a pasta `ports/` do cartão:
-   - `Persona 3 FES.sh`
-   - `Persona 3 FES - Trocar idioma.sh`
-   - a pasta `persona3fes/` (com `p3pc.aarch64` e `libs.aarch64/` do pacote montado)
-3. Coloque a **ISO da sua cópia americana** do Persona 3 FES (`SLUS-21621`, ~4,6 GB)
-   em `ports/persona3fes/gamedata/`. Mantenha a ISO lá: o jogo lê dela toda vez.
-4. Abra **Persona 3 FES** na lista de Ports. Sair do jogo: **Select + Start**.
-5. Se der problema, os logs ficam em `ports/persona3fes/log.txt` e
+1. Baixe o `persona3fes-r36s-vX.Y.Z.zip` na aba
+   **[Releases](https://github.com/Jogador001/persona3fes-r36s/releases)**.
+2. Faça **backup do cartão** do R36S antes de qualquer teste.
+3. Descompacte e copie para a pasta `ports/` do cartão:
+   - `Persona 3 FES.sh` (um item só na lista de Ports)
+   - a pasta `persona3fes/`
+4. Coloque a **ISO da sua cópia** do Persona 3 FES (~4,6 GB, qualquer nome
+   `.iso`/`.ISO`) em `ports/persona3fes/gamedata/`. Mantenha a ISO lá: o jogo
+   lê dela toda vez.
+5. Abra **Persona 3 FES** na lista de Ports — ele entra direto no jogo.
+   Sair: **Select + Start**.
+6. Se der problema, os logs ficam em `ports/persona3fes/log.txt` e
    `ports/persona3fes/orpheus.log`.
+
+Para atualizar, baixe a release nova e copie por cima, mantendo a sua ISO em
+`gamedata/` e a pasta `conf/` (saves e configurações).
 
 Controles: mapeamento posicional (botão de baixo = Cross/confirmar, direito =
 Circle, esquerdo = Square, cima = Triangle; ombros = L1/R1, gatilhos = L2/R2,
 Start/Select normais). Dá para remapear em `conf/Orpheus/Persona3FES/orpheus.ini`
 (chaves `input.pad.*`).
 
-## Idioma: English / Português
+## Idioma: o idioma da ISO
 
-O item **Persona 3 FES - Trocar idioma** na lista de Ports alterna a escolha
-(gravada em `persona3fes/conf/idioma.txt`: `english` ou `portugues`):
+Não há seletor de idioma. **O jogo fala a língua da ISO que você colocou:**
 
-- **English** = ISO americana limpa, sem mod.
-- **Português** = a **mesma ISO limpa** + os arquivos da tradução PT-BR em
-  `persona3fes/mods/pt-br/` (arquivos inteiros nos caminhos do disco), ativados
-  com `--mods` do Orpheus.
+- ISO americana limpa (`SLUS-21621`) → **inglês**
+- ISO modificada com tradução PT-BR (base americana) → **português**
+- ISO modificada em qualquer outra língua a partir da americana → aquela língua
 
-Regras importantes:
+Trocou a ISO, trocou o idioma. Os arquivos de tradução não vão neste
+repositório nem no pacote — são dados do jogo e trabalho das equipes de
+tradução; cada jogador usa a ISO da própria cópia.
 
-- A **ISO americana é obrigatória sempre**: código e assets vêm dela. O seletor
-  troca só os arquivos de texto/mod.
-- Os **arquivos da tradução não vão neste repositório nem no pacote** — são dados
-  do jogo e trabalho da equipe de tradução; cada jogador coloca os seus, da sua
-  cópia, em `mods/pt-br/` (veja o `LEIA-ME.txt` dentro da pasta, que explica como
-  montar a partir do patch/ISO que você já tem, sem redistribuir nada).
-- Se a sua ISO **já é a modificada PT-BR**, ela pode ser testada do jeito que está
-  (se o executável original estiver intacto), mas o modo English **não desfaz** a
-  tradução dela. Para trocar de idioma de verdade: ISO limpa + pasta do mod.
+## Compatibilidade
+
+### ISOs
+
+| ISO | Funciona? | Por quê |
+|---|---|---|
+| Persona 3 FES **americano** (`SLUS-21621`), limpo | ✅ | é o executável da descompilação do Orpheus |
+| FES americano **modificado/traduzido** (PT-BR etc.), executável intacto | ✅ | mesma base; o idioma vem da ISO |
+| FES **japonês** ou **europeu** | ❌ | executável diferente; exigiria outra descompilação |
+| **Persona 3** original (sem FES) | ❌ | outro jogo/executável |
+| `.bin/.cue`, `.chd`, `.cso` | ⚠️ | converta para `.iso` simples (setores de 2048 bytes) antes |
+
+"Universal" tem esse limite honesto: o port roda o código do jogo americano
+recompilado, então nenhuma configuração faz outra região funcionar. Dentro da
+base americana, qualquer nome de arquivo serve e modificações são bem-vindas.
+
+### Firmwares (R36S e clones RK3326)
+
+O binário e as bibliotecas miram **glibc 2.30**, o piso do ArkOS clássico,
+então o mesmo pacote serve para **ArkOS, dArkOSRE, ROCKNIX** e derivados com
+PortMaster em aarch64. Se o KMSDRM falhar logo na abertura em alguma variante
+de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
+
+## Otimizações
+
+Na linha dos ports nativos do R36S (ex.: o Persona 4 Golden do NextOS, cuja
+camada de plataforma o Orpheus herda via Izanagi):
+
+- **Resolução nativa do jogo** (640×448) em tela 640×480 4:3, sem upscale —
+  a Mali-G31 desenha só os pixels que o jogo pede;
+- **30 FPS com vsync**, o ritmo original do jogo, sem modo 60 Hz experimental;
+- **Governor de CPU em performance** durante o jogo, restaurando o anterior ao
+  sair (se o firmware não deixar, segue sem ele);
+- **Cache de shaders persistente** em `persona3fes/conf/` — aberturas seguintes
+  não recompilam shader;
+- SDL3 direto no hardware (**KMSDRM/EGL/GLES + ALSA**), sem X11/Wayland no meio;
+- **Sem checagem de update**, sem extras pesados ligados, ~200 MB de RAM;
+- Compilado para o Cortex-A35 (`-march=armv8-a -mtune=cortex-a35`, sem atomics
+  outlined, que o A35 não tem).
 
 ## Como compilar
 
-Pré-requisitos (Debian/Ubuntu x86-64): `clang`, `cmake`, `ninja`, `python3`, `git`,
-`gcc-aarch64-linux-gnu`, `g++-aarch64-linux-gnu`, `libc6-dev-i386` (o oráculo de
-layout i386 do Orpheus), `llvm-18` (llvm-nm/objdump/objcopy) e os pacotes arm64
+Pré-requisitos (Debian/Ubuntu x86-64): `cmake`, `ninja`, `python3`, `git`,
+`curl`, `libc6-dev-i386` (o oráculo de layout i386 do Orpheus), `llvm`
+(llvm-nm/objdump/objcopy), `aarch64-linux-gnu-strip` e os pacotes arm64
 `libdrm-dev:arm64 libgbm-dev:arm64 libegl-dev:arm64 libgles-dev:arm64
 libasound2-dev:arm64 libudev-dev:arm64 libxkbcommon-dev:arm64`
 (com a arquitetura arm64 habilitada e os ports do Ubuntu/Debian).
+O zig (compilador com piso de glibc 2.30) é baixado e conferido pelo script.
 
 ```sh
-sh scripts/build.sh            # baixa o Orpheus no commit base, aplica o patch,
+sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
                                # compila deps + p3pc aarch64 e monta o pacote
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s.zip`. Compilar não precisa de nenhum arquivo do
-jogo; para rodar, só a sua ISO.
-
-O build mira o dArkOSRE (base Debian 13, glibc nova). O binário é PIE aarch64,
-`-march=armv8-a -mtune=cortex-a35`, sem atomics outlined (o Cortex-A35 não tem
-LSE), SDL3 falando direto com a tela via KMSDRM/EGL/GLES e áudio via ALSA — sem
-X11/Wayland. O WestonPack do PortMaster fica como plano B se o KMSDRM falhar em
-alguma variante de tela.
+cartão, e em `persona3fes-r36s-v0.2.0.zip`. Compilar não precisa de nenhum
+arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
 
 - O Orpheus ainda é um projeto inicial e incompleto: nenhuma partida completa do
   início ao fim foi jogada nele. Espere crashes em trechos não testados.
-- Desempenho no Cortex-A35 é incerto até testar no aparelho: o jogo roda a 30 FPS
-  em 640×448 e usa ~200 MB de RAM, mas batalhas e Tartarus podem apertar.
-- ISO modificada (PT-BR) pode ser recusada se o executável dela tiver sido
-  alterado; o caminho garantido é ISO americana limpa + mod.
+- Ainda **sem teste em aparelho de verdade**: desempenho no Cortex-A35, tela
+  KMSDRM na sua variante, áudio e controles só se confirmam no R36S.
+- ISO modificada pode ser recusada se o executável dela tiver sido alterado
+  pelo patch de tradução; nesse caso, o log diz o motivo.
 
 ## Créditos
 
@@ -116,8 +154,8 @@ alguma variante de tela.
   RenderWare limpa. MIT.
 - **Persona4-Decompilation** e **p3fes-decomp** (Megami-Decomps) — as
   descompilações que alimentam o build.
-- **Equipe da tradução PT-BR do Persona 3 FES** — o trabalho de tradução que o
-  seletor de idioma carrega como mod (os arquivos são de cada jogador, não daqui).
+- **Equipes de tradução do Persona 3 FES** — o trabalho que faz a ISO modificada
+  falar outra língua (os arquivos são de cada jogador, não daqui).
 - **PortMaster** — o formato de entrega e os helpers do launcher.
 - SDL3 e FFmpeg (LGPL) são compilados das fontes oficiais, nas versões fixadas
   pelo Orpheus, e distribuídos como bibliotecas compartilhadas ao lado do jogo.
