@@ -1,6 +1,6 @@
 <div align="center">
 
-![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, abre direto no jogo](docs/images/banner.png)
+![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, abre direto no jogo](docs/images/banner.png?v=azul-rosa)
 
 ![Versão](https://img.shields.io/badge/vers%C3%A3o-v0.5.0-2B62FF?style=for-the-badge&labelColor=070A1F)
 ![Plataforma](https://img.shields.io/badge/R36S_%C2%B7_H700%2FmuOS-PortMaster-2B62FF?style=for-the-badge&labelColor=070A1F)
