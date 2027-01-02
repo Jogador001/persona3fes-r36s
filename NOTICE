@@ -42,10 +42,14 @@ Third-party libraries in the built package
 ------------------------------------------
 SDL3 3.4.22 (zlib licence) and FFmpeg 7.1.6 (LGPL-2.1, LGPL-only subset) are built
 from their official sources and shipped as shared libraries beside the game, so
-the LGPL relink condition holds.
+the LGPL relink condition holds. Their licence texts, extracted from the official
+source tarballs used in the build, are in licenses/ (SDL3-LICENSE.txt,
+FFmpeg-COPYING.LGPLv2.1.txt and FFmpeg-LICENSE.md) and ship in the package under
+persona3fes/licenses/.
 
 Translation
 -----------
-The English/Portuguese selector loads a Portuguese translation as a loose-file
-mod from the player's own copy. No translation files are distributed here; full
-credit for the translation belongs to its team.
+There is no language selector: the game language is the language of the player's
+own disc image (clean USA image = English; an image modified from it with a
+translation, e.g. PT-BR, plays in that language). No translation files are
+distributed here; full credit for any translation belongs to its team.

@@ -1,0 +1,55 @@
+# Persona 3 FES - configuracao opcional do launcher
+#
+# Como usar: copie este arquivo para "config.txt" nesta mesma pasta
+# (ports/persona3fes/config.txt), descomente a linha que quiser mudar
+# (tire o # do comeco) e ajuste o valor. Sem config.txt, valem os padroes
+# testados de cada aparelho. Variavel de ambiente tem prioridade sobre
+# este arquivo. Linha invalida e ignorada e anotada no log.txt.
+#
+# ANTES DE ATUALIZAR O PORT: faca backup da pasta conf/ (saves) e deste
+# config.txt. No macOS, "Substituir" a pasta persona3fes APAGA a ISO e os
+# saves que estavam dentro dela - copie por cima item a item, ou guarde
+# gamedata/ e conf/ fora antes. Veja o LEIA-ME.
+
+# Log detalhado (dispositivos, bibliotecas de GPU, estatisticas da render
+# thread). Padrao 0 = log enxuto, pouca escrita no cartao SD. Ligue (1) so
+# para diagnosticar problema e mandar o log de volta.
+#P4PC_DEBUG=1
+
+# Resolucao interna do jogo. Padrao: 480x336 no R36S, 640x448 (nativa) no
+# H700/muOS. Menor = mais FPS, imagem mais suave; maior = mais nitidez.
+#P4PC_RESOLUTION=480x336
+
+# Vsync: padrao off no R36S (painel 106,7 Hz), on no H700 (painel 60 Hz).
+#P4PC_VSYNC=off
+
+# Skinning: padrao adaptativo (CPU em batalha para proteger a musica, GPU
+# so em exploracao pesada). Para forcar um lado so: adaptativo 0 e
+# GPU_SKIN 0 (CPU, som mais estavel) ou 1 (GPU).
+#P4PC_SKIN_ADAPTIVE=1
+#P4PC_GPU_SKIN=0
+
+# Analógicos (principalmente H700/muOS, onde o padrao ja e 20 / 1.0):
+# se a camera girar sozinha, suba a zona morta (0-50).
+#P4PC_STICK_DEADZONE=20
+#P4PC_AXIS_SCALE=1.0
+
+# --- Perfis por aparelho (descomente o bloco inteiro) ---
+#
+# R36S e clones RK3326/1 GB (padrao testado no R36S dArkOSRE):
+#P4PC_RESOLUTION=480x336
+#P4PC_VSYNC=off
+#
+# H700/muOS (padrao testado no RG40XX-H):
+#P4PC_RESOLUTION=640x448
+#P4PC_VSYNC=on
+#P4PC_STICK_DEADZONE=20
+#P4PC_AXIS_SCALE=1.0
+#
+# Clone fraco RK3128/512 MB - NAO TESTADO, experimental: resolucao bem
+# menor para tentar caber no chip e na RAM. Pode nao abrir ou ficar
+# injogavel; se testar, mande o log.txt com P4PC_DEBUG=1.
+#P4PC_RESOLUTION=400x280
+#P4PC_VSYNC=off
+#P4PC_SKIN_ADAPTIVE=0
+#P4PC_GPU_SKIN=0

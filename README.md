@@ -52,7 +52,12 @@ Este repositório contém **só o trabalho do port para o portátil**:
 - `scripts/` — build reproduzível das dependências (SDL3 com KMSDRM/GLES/ALSA e o
   FFmpeg mínimo, nas versões fixadas pelo Orpheus) e do jogo, com piso de
   **glibc 2.30** via zig, para rodar do ArkOS clássico aos firmwares novos;
-- `portmaster/` — um único launcher do PortMaster que abre direto no jogo.
+- `portmaster/` — um único launcher do PortMaster que abre direto no jogo,
+  com `LEIA-ME.txt`, `config.txt.example` e a `VERSION.txt` do pacote;
+- `CHANGELOG.md` — o histórico versão por versão e os motivos de cada escolha
+  do launcher (antes viviam em comentários dentro dele);
+- `licenses/` — textos de licença do SDL3 (zlib) e do FFmpeg (LGPL-2.1),
+  extraídos dos tarballs oficiais do build e incluídos no pacote.
 
 Não contém: código do jogo, ISO, ROM, arquivos da tradução, saves ou binários.
 O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
@@ -61,9 +66,16 @@ O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 
 | Aparelho | Chip | Sistema | Situação |
 |---|---|---|---|
-| R36S | RK3326 | dArkOSRE | Testado em aparelho real (ISO PT-BR) |
-| R36S | RK3326 | ArkOS, ROCKNIX e similares | Piso de glibc 2.30; sem teste relatado |
-| Anbernic RG40XX-H e outros H700 | Allwinner H700 | muOS | Testado em aparelho real (v0.5.0): 27–30 FPS na maior parte, 9 picotadas de áudio na sessão; correções de controle/menu/resolução em teste |
+| R36S | RK3326 | dArkOSRE | **Testado em aparelho real** (ISO PT-BR) |
+| Anbernic RG40XX-H | Allwinner H700 | muOS | **Testado em aparelho real** (v0.5.0): 27–30 FPS na maior parte, 9 picotadas de áudio na sessão; correções de controle/menu/resolução em teste |
+| Outros RK3326/H700, ArkOS, ROCKNIX e similares | RK3326 / H700 | vários | Não testado; o pacote detecta o caminho de vídeo e o piso é glibc 2.30 |
+| Clones fracos tipo RK3128/512 MB | RK3128 | vários | **Não testado e bem mais fraco** (CPU/GPU e metade da RAM): pode não abrir ou ficar injogável. Há um perfil experimental de resolução menor no `config.txt.example`; quem testar, mande o log com `P4PC_DEBUG=1` |
+
+Firmware muito antigo, com **glibc anterior a 2.30**, não abre o jogo (o
+binário é compilado com esse piso); o launcher registra modelo, memória e
+versão da glibc no `log.txt` e avisa quando ela é antiga demais. Só os dois
+aparelhos/firmwares da tabela marcados como testados têm teste real — o
+resto é compatibilidade esperada, não promessa.
 
 ![Estado atual](docs/images/h-estado.png)
 
@@ -105,12 +117,33 @@ O relato completo dos testes, versão por versão, está em
 4. No menu do aparelho, abra o item **Persona 3 FES** na lista de **Ports**. O jogo
    começa direto, sem menu. Para sair: **Select + Start**.
 
-**Atualizando:** copie a versão nova por cima da anterior na pasta `ports/`,
-mantendo a sua ISO em `persona3fes/gamedata/` e a pasta `persona3fes/conf/`
-(saves e configurações) — a atualização não mexe nelas.
+**Atualizando — backup primeiro:** antes de atualizar, faça backup da pasta
+`persona3fes/conf/` (saves e configurações) e do seu `persona3fes/config.txt`,
+se tiver um. Depois copie a versão nova por cima da anterior na pasta
+`ports/`, mantendo a sua ISO em `persona3fes/gamedata/` e a `conf/`.
+
+> **Atenção macOS:** ao copiar a pasta `persona3fes/` nova por cima da antiga,
+> o Finder oferece **"Substituir"** — e substituir a pasta **apaga** o que
+> estava dentro dela e não veio no pacote: a sua ISO e os seus saves somem.
+> Não substitua a pasta inteira: copie por cima item a item (mesclar), ou
+> guarde `gamedata/` e `conf/` fora, substitua e devolva as duas. No
+> Windows/Linux, copiar por cima mescla e preserva ISO e saves.
+
+O launcher confere o serial na raiz da ISO antes de abrir (`SLUS_216.21`):
+ISO traduzida a partir da americana passa; disco japonês/europeu ou o
+Persona 3 original é barrado com mensagem na tela e no `log.txt`. Se a
+leitura for inconclusiva, ele avisa no log e segue mesmo assim.
+
+**Configuração opcional:** copie `persona3fes/config.txt.example` para
+`persona3fes/config.txt` e descomente o que quiser mudar (resolução interna,
+vsync, skinning, zona morta do analógico, `P4PC_DEBUG=1` para log detalhado).
+Sem `config.txt` valem os padrões testados de cada aparelho; variável de
+ambiente tem prioridade sobre o arquivo. O log da sessão anterior fica em
+`persona3fes/log.prev.txt`.
 
 Se o KMSDRM falhar logo na abertura em alguma variante de tela, o launcher tenta
-uma vez com o driver de vídeo SDL automático.
+uma vez com o driver de vídeo SDL automático (só em falha real e rápida —
+sair do jogo nunca reabre).
 
 ![Otimizações](docs/images/h-otimizacoes.png)
 

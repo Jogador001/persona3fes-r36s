@@ -1,0 +1,58 @@
+PERSONA 3 FES NO R36S E H700/muOS - LEIA-ME
+==========================================
+
+Port nativo (Orpheus) em formato PortMaster. Sem interface: abriu o item
+Persona 3 FES na lista de Ports, o jogo comeca direto. Sair: Select + Start.
+A versao do pacote esta em persona3fes/VERSION.txt (e no topo do log.txt).
+
+INSTALAR
+--------
+1. Copie "Persona 3 FES.sh" e a pasta "persona3fes/" para a pasta ports/
+   do cartao SD.
+2. Coloque a ISO da SUA copia do jogo em ports/persona3fes/gamedata/
+   (qualquer nome .iso ou .ISO). Precisa ser a americana SLUS-21621, limpa
+   ou modificada/traduzida a partir dela. Japonesa, europeia e o Persona 3
+   original nao funcionam - o launcher confere o serial na raiz da ISO e
+   avisa na tela e no log se for disco errado.
+3. O idioma e o da ISO: americana limpa = ingles; traduzida PT-BR =
+   portugues. Nao existe seletor de idioma.
+
+ATUALIZAR - BACKUP PRIMEIRO
+---------------------------
+Antes de atualizar, faca backup da pasta persona3fes/conf/ (saves e
+configuracoes) e do seu persona3fes/config.txt, se tiver um.
+
+ATENCAO macOS: ao copiar a pasta persona3fes nova por cima da antiga, o
+Finder oferece "Substituir" - e substituir a pasta APAGA tudo que estava
+dentro dela e nao veio no pacote: a sua ISO (gamedata/) e os seus saves
+(conf/) somem. Nao substitua a pasta inteira. Copie por cima item a item
+(mesclar), ou guarde gamedata/ e conf/ fora, substitua, e devolva as duas.
+No Windows/Linux, copiar por cima mescla e preserva ISO e saves - mesmo
+assim, o backup da conf/ e recomendado.
+
+CONFIGURACAO OPCIONAL
+---------------------
+Copie persona3fes/config.txt.example para persona3fes/config.txt e
+descomente o que quiser mudar (resolucao interna, vsync, skinning, zona
+morta do analogico, log detalhado). Sem config.txt valem os padroes
+testados de cada aparelho. Perfis prontos, incluindo um experimental para
+clones fracos RK3128/512 MB (nao testado), estao no proprio arquivo.
+
+APARELHOS
+---------
+Testado em aparelho real: R36S (RK3326) com dArkOSRE e Anbernic RG40XX-H
+(Allwinner H700) com muOS. Outros RK3326/H700 e firmwares (ArkOS, ROCKNIX
+etc.) nao foram testados; clones RK3128/512 MB sao bem mais fracos e podem
+nao rodar. O binario exige glibc 2.30 ou mais nova: firmware muito antigo
+nao abre o jogo (o log avisa). Se o seu aparelho nao e um dos testados,
+ligue P4PC_DEBUG=1 no config.txt e mande o log de volta.
+
+PROBLEMAS
+---------
+Mande os arquivos persona3fes/log.txt e persona3fes/orpheus.log (o log da
+sessao anterior fica em log.prev.txt). Nao renomeie a pasta persona3fes
+nem o arquivo "Persona 3 FES.sh".
+
+Projeto de fa, sem afiliacao com Atlus/SEGA. Nenhum dado do jogo e
+distribuido: traga a sua copia. Licencas em persona3fes/LICENSE,
+persona3fes/NOTICE e persona3fes/licenses/.

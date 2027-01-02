@@ -31,10 +31,10 @@ index 56e17e1..41faca5 100644
 +  set(P4_OBJ64 "obj64a")
  endif()
 diff --git a/cmake/p3/050-flags.cmake b/cmake/p3/050-flags.cmake
-index d902b70..04d5eaf 100644
+index d902b70..c9ab3a5 100644
 --- a/cmake/p3/050-flags.cmake
 +++ b/cmake/p3/050-flags.cmake
-@@ -67,6 +67,26 @@ elseif(P4_ANDROID64)
+@@ -67,6 +67,29 @@ elseif(P4_ANDROID64)
    set(P4_OS_SRC "${CMAKE_SOURCE_DIR}/src/platform/os/os_posix.c")
    set(P4_PS2RAM_LINK_FLAGS)
    set(P4_PS2RAM_SRC)
@@ -44,14 +44,17 @@ index d902b70..04d5eaf 100644
 +  # (a non-PIE image would sit inside the first 64 MiB the 64-bit model mistakes for guest offsets). -fsigned-char: char is unsigned on AArch64 and
 +  # MIPS's is signed, as in the Android build. -mno-outline-atomics: the Cortex-A35 has no LSE atomics and the libgcc helpers the outlined atomics call
 +  # (__aarch64_ldadd4_rel) are not host functions the tables step knows. -march=armv8-a -mtune=cortex-a35: the RK3326's cores (ARMv8.0, no dotprod/LSE).
-+  set(P4_TARGET_FLAGS --target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -DP4_PC=1 -ffp-contract=off -D_FILE_OFFSET_BITS=64 -DP4_GUEST_CHECK=1 -fPIE -fsigned-char -mno-outline-atomics)
++  # No build-machine paths in the shipped binary (__FILE__ assert strings, debug info): map the
++  # workspace parent (source, build tree and deps prefix all live under it) to ".".
++  get_filename_component(P4_PATH_MAP_ROOT "${CMAKE_SOURCE_DIR}/.." ABSOLUTE)
++  set(P4_TARGET_FLAGS --target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -DP4_PC=1 -ffp-contract=off -D_FILE_OFFSET_BITS=64 -DP4_GUEST_CHECK=1 -fPIE -fsigned-char -mno-outline-atomics "-ffile-prefix-map=${P4_PATH_MAP_ROOT}=.")
 +  set(P4_TARGET_LINK_FLAGS --target=aarch64-linux-gnu -pie -fuse-ld=lld)
 +  set(P4_PORT64_OPT "O2" CACHE STRING "optimisation level of the rewritten mirror: O0 (a quick compile check), O1, O2, O3")
 +  set(P4_PORT64_JOBS "2" CACHE STRING "parallel rewrites/compiles of the mirror (the build keeps at most two compiles at once)")
 +  set_property(GLOBAL APPEND PROPERTY JOB_POOLS port64=${P4_PORT64_JOBS})
 +  # The rewritten units are compiled for aarch64-linux-gnu (signed char, no outlined atomics, as the port sources); the layout assertions come from
 +  # the i386 oracle (i386-linux-gnu -m32 -malign-double: tools/port64/unit64.py), as in the Linux x86-64 build.
-+  set(P4_X64_TARGET "--target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -fsigned-char -ffp-contract=off -mno-outline-atomics")
++  set(P4_X64_TARGET "--target=aarch64-linux-gnu -march=armv8-a -mtune=cortex-a35 -fsigned-char -ffp-contract=off -mno-outline-atomics -ffile-prefix-map=${P4_PATH_MAP_ROOT}=.")
 +  set(P4_X32_TARGET "--target=i386-linux-gnu")
 +  set(P4_PORT64_ENV "${CMAKE_COMMAND}" -E env "PYTHONUTF8=1" "P4_PORT64_TARGET=${P4_X64_TARGET}" "P4_PORT64_PIC=1" "P4_PORT32_TARGET=${P4_X32_TARGET}")
 +  set(P4_PORT_DEFINES _FILE_OFFSET_BITS=64)
@@ -61,7 +64,7 @@ index d902b70..04d5eaf 100644
  elseif(P4_LINUX64)
    # Linux x86-64 (System V, LP64; -DP3_LINUX64=ON): clang for x86_64-linux-gnu, a position independent dynamic glibc executable. It must be a PIE: a non-PIE x86-64 image sits at 0x400000, inside the
    # first 64 MiB, where p4_h2g_slow (src/platform/guest.c) takes a host "pointer" for an offset (the SPU2 RAM allocator's addresses) and does not translate it: the first function pointer of the
-@@ -111,7 +131,7 @@ endif()
+@@ -111,7 +134,7 @@ endif()
  include_directories("${CMAKE_SOURCE_DIR}/include")
  # The forced include is C-only: the Windows build also assembles win32_ps2ram.S.
  add_compile_options("$<$<COMPILE_LANGUAGE:C>:SHELL:-include p4pc/compat.h>")
@@ -121,7 +124,7 @@ index 9944c32..dd3ac02 100644
    # Host SDL3 for the pad and window and FFmpeg for the movie picture decode, x86_64 (the p4pc-ci image has libsdl3-dev and libavcodec-dev beside the i386 ones; a user's distribution has them as its own
    # packages: BUILDING.md). -DP4_LINUX64_PREFIX=<dir>: SDL3 and the LGPL-only FFmpeg of ci/win32/build_deps.sh <dir> <toolchain dir> x86_64-linux-gnu instead (the libraries a release package ships:
 diff --git a/cmake/p3/900-link.cmake b/cmake/p3/900-link.cmake
-index 8b5ad70..9550f82 100644
+index 8b5ad70..a0f2b5a 100644
 --- a/cmake/p3/900-link.cmake
 +++ b/cmake/p3/900-link.cmake
 @@ -64,8 +64,8 @@ if(P4_PORT64)
@@ -135,22 +138,27 @@ index 8b5ad70..9550f82 100644
      add_executable(p3pc src/loader.c "${P4_TABLES}" ${P4_PORT64_OBJS} $<TARGET_OBJECTS:p3port> $<TARGET_OBJECTS:p3portee> ${P4RW_OBJECTS})
      add_dependencies(p3pc p3decomp64 p3_alias_rows)
      if(TARGET p3_seam64)
-@@ -76,10 +76,14 @@ if(P4_PORT64)
+@@ -76,9 +76,17 @@ if(P4_PORT64)
      target_compile_definitions(p3pc PRIVATE ${P4_PORT_DEFINES})
      # The libraries beside the program are found first (RUNPATH $ORIGIN): a release package ships its own SDL3 and LGPL FFmpeg there (tools/p3/release/package.sh), whose sonames are the ones this
      # executable names (libSDL3.so.0, libavcodec.so.61 ...); without them in the folder the system's are used. The same executable serves both, so the one the matrix tested is the one that ships.
 -    target_link_options(p3pc PRIVATE "LINKER:-rpath,\$ORIGIN")
-+    target_link_options(p3pc PRIVATE "LINKER:-rpath,\$ORIGIN" "LINKER:-rpath,\$ORIGIN/libs" "LINKER:-rpath,\$ORIGIN/libs.aarch64")
-     if(P4_LINUX64_PREFIX)
-       target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUX64_PREFIX}/lib")   # (a build tree's own run against the prefix's libraries)
-     endif()
+-    if(P4_LINUX64_PREFIX)
+-      target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUX64_PREFIX}/lib")   # (a build tree's own run against the prefix's libraries)
 +    if(P4_LINUXARM64)
-+      # a build tree's own run under qemu-aarch64 against the deps prefix; the shipped port carries the libraries in libs/ beside p3pc
-+      target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUXARM64_PREFIX}/lib")
-+    endif()
++      # Handheld package: RUNPATH is $ORIGIN-relative only. The deps prefix of the build machine
++      # must not leak into the shipped binary (it did: an absolute /home/... entry, twice, from
++      # the explicit option below and CMake's build-tree RPATH). qemu runs use -L / LD_LIBRARY_PATH.
++      set_target_properties(p3pc PROPERTIES BUILD_WITH_INSTALL_RPATH ON
++        INSTALL_RPATH "\$ORIGIN;\$ORIGIN/libs;\$ORIGIN/libs.aarch64")
++    else()
++      target_link_options(p3pc PRIVATE "LINKER:-rpath,\$ORIGIN" "LINKER:-rpath,\$ORIGIN/libs" "LINKER:-rpath,\$ORIGIN/libs.aarch64")
++      if(P4_LINUX64_PREFIX)
++        target_link_options(p3pc PRIVATE "LINKER:-rpath,${P4_LINUX64_PREFIX}/lib")   # (a build tree's own run against the prefix's libraries)
++      endif()
+     endif()
      p4_linux_release_link(p3pc)
    else()
-   add_executable(p3pc src/loader.c "${P4_TABLES}" ${P4_PORT64_OBJS} $<TARGET_OBJECTS:p3port> $<TARGET_OBJECTS:p3portee> ${P4RW_OBJECTS})
 diff --git a/cmake/p3/910-x64-guards.cmake b/cmake/p3/910-x64-guards.cmake
 index 5be4335..e9b0ed7 100644
 --- a/cmake/p3/910-x64-guards.cmake

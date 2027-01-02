@@ -1,5 +1,5 @@
 diff --git a/src/platform/diag/p4diag.c b/src/platform/diag/p4diag.c
-index bf454d6..51973ae 100644
+index bf454d6..bbb584f 100644
 --- a/src/platform/diag/p4diag.c
 +++ b/src/platform/diag/p4diag.c
 @@ -41,6 +41,9 @@ struct SDL_Window *p4pc_pad_sdl_window(void); /* src/platform/pad/pad_sdl.c */
@@ -12,7 +12,7 @@ index bf454d6..51973ae 100644
  
  /* ------------------------------------------------------------------ state */
  
-@@ -1098,6 +1101,91 @@ static void print_latency(int whole_run)
+@@ -1098,6 +1101,104 @@ static void print_latency(int whole_run)
      }
  }
  
@@ -26,7 +26,9 @@ index bf454d6..51973ae 100644
 +    int gpu;     /* current mode: 0 CPU (default/battle), 1 GPU (heavy exploration) */
 +    double ema_ms;
 +    uint64_t heavy_since, light_since, cooldown_until, gpu_since, gaps_at_gpu;
-+} SK = {-1, 0, 0, 0, 0, 0, 0, 0};
++    int guard_trips; /* teste2: escalating cooldown, sound first */
++    int in_battle;   /* teste2: log battle entry once, confirming CPU */
++} SK = {-1, 0, 0, 0, 0, 0, 0, 0, 0, 0};
 +
 +static int skin_heavy_area(const P4DiagArea *a)
 +{
@@ -55,7 +57,11 @@ index bf454d6..51973ae 100644
 +static void skin_adaptive_tick(uint64_t now)
 +{
 +    const double fps = SK.ema_ms > 0 ? 1000.0 / SK.ema_ms : 30.0;
-+    const int heavy = skin_heavy_area(&D.area) || SK.ema_ms >= 50.0;
++    /* teste2 (log 2027-01-02: 10 GPU entries, 8 guard trips, entry even at 26.6 FPS):
++     * GPU only where the A/B B-mode clearly won (f7:r6/f7:r3/f6:r3) AND frame time is
++     * really bad (ema >= 55 ms, ~18 FPS). No generic heavy trigger: it fired in
++     * loading (f65535), f7:r2, f8:r3, f6:r2 and f10:r1 where B never proved gain. */
++    const int heavy = skin_heavy_area(&D.area) && SK.ema_ms >= 55.0;
 +
 +    if (SK.enabled < 0) {
 +        const char *v = getenv("P4PC_SKIN_ADAPTIVE");
@@ -71,17 +77,24 @@ index bf454d6..51973ae 100644
 +        return;
 +    }
 +    if (D.area.battle) {
++        if (!SK.in_battle) {
++            SK.in_battle = 1;
++            say("skin adaptivo t=%.0fs: batalha detectada, CPU confirmado (musica protegida) gaps=%llu", seconds(now),
++                (unsigned long long)D.audio_stream_gaps);
++        }
 +        skin_set(0, "batalha (musica protegida)", now);
 +        return;
 +    }
++    SK.in_battle = 0;
 +    if (SK.gpu) {
 +        const double gpu_s = (double)(now - SK.gpu_since) / 1e9;
 +        const uint64_t gaps = D.audio_stream_gaps - SK.gaps_at_gpu;
 +
 +        /* the guard: gaps climbing faster than the CPU baseline (~0.75/s) means the music is paying for the FPS */
-+        if ((gpu_s >= 4.0 && (double)gaps / gpu_s > 1.4) || gaps >= 10) {
-+            SK.cooldown_until = now + 60000000000ull;
-+            skin_set(0, "trava de gaps (som primeiro, cooldown 60s)", now);
++        if ((gpu_s >= 3.0 && (double)gaps / gpu_s > 1.0) || gaps >= 6) {
++            SK.guard_trips++;
++            SK.cooldown_until = now + (SK.guard_trips >= 2 ? 300000000000ull : 180000000000ull);
++            skin_set(0, SK.guard_trips >= 2 ? "trava de gaps (som primeiro, cooldown 300s)" : "trava de gaps (som primeiro, cooldown 180s)", now);
 +            return;
 +        }
 +        if (!heavy && SK.ema_ms < 42.0) {
@@ -94,7 +107,7 @@ index bf454d6..51973ae 100644
 +    }
 +    if (heavy && now >= SK.cooldown_until) {
 +        if (SK.heavy_since == 0) SK.heavy_since = now;
-+        if (now - SK.heavy_since >= 3000000000ull) skin_set(1, "exploracao pesada sustentada", now);
++        if (now - SK.heavy_since >= 5000000000ull) skin_set(1, "exploracao pesada sustentada (area B + fps baixo)", now);
 +    } else {
 +        SK.heavy_since = 0;
 +    }
@@ -104,7 +117,7 @@ index bf454d6..51973ae 100644
  static void on_frame(unsigned flip)
  {
      const uint64_t now = p4_os_now_ns();
-@@ -1114,6 +1202,7 @@ static void on_frame(unsigned flip)
+@@ -1114,6 +1215,7 @@ static void on_frame(unsigned flip)
          if (dt >= (uint64_t)PAUSE_NS) {
              D.pauses++; /* the app was in the background (Android) or the machine slept: not a frame */
          } else {
@@ -112,7 +125,7 @@ index bf454d6..51973ae 100644
              p4diag_stats_add(&D.window, dt, busy);
              p4diag_stats_add(&D.total, dt, busy);
              if (D.row != NULL) {
-@@ -1163,6 +1252,7 @@ static void on_frame(unsigned flip)
+@@ -1163,6 +1265,7 @@ static void on_frame(unsigned flip)
      }
      if (flip % AUDIO_EVERY == 0) {
          poll_audio(now);

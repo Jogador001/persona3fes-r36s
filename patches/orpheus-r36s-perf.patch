@@ -1,44 +1,970 @@
-diff --git a/src/platform/sound/axrna.c b/src/platform/sound/axrna.c
-index bf49da6..ac0bfb6 100644
---- a/src/platform/sound/axrna.c
-+++ b/src/platform/sound/axrna.c
-@@ -42,6 +42,7 @@
-  * Units: volume is 1/10 dB (0 = full), pan -15..15 per channel (ADXT_SetOutPan). */
- #include <math.h>
+diff --git a/src/cri/adxt_svr.c b/src/cri/adxt_svr.c
+index 21d6c99..8d17b22 100644
+--- a/src/cri/adxt_svr.c
++++ b/src/cri/adxt_svr.c
+@@ -23,6 +23,8 @@
+  * (0x00560DB8(rna, 1)); the port's renderer (AXRNA, src/platform/sound/axrna.c) empties its ring
+  * when the transfer and play switches are both off, so that call has no counterpart. */
  #include <stdint.h>
++#include <stdio.h>
 +#include <stdlib.h>
  #include <string.h>
  
+ #include "cri_mem.h"
+@@ -36,6 +38,38 @@
+ #define SJ_LINE_FREE 0
+ #define SJ_LINE_DATA 1
+ 
++
++/* R36S port (P4PC_AXRNA_REALTIME=1): maxdecsmpl is sized as 3 server periods
++ * of samples (1.5 for a non-looping stream) at the nominal server frequency
++ * (60/s), and adxsjd_get_wr caps each decoder pass at it. On a handheld the
++ * server pass runs once per rendered frame, so below ~20 FPS a looping
++ * stream is supplied slower than the mixer consumes it and starves no matter
++ * how the renderer refills (stream-gaps ~46/min at 17-19 FPS). Raise only
++ * the decoder's per-pass cap (P4PC_ADXT_DEC_MULT, default 4, 1 = retail):
++ * the handle's maxdecsmpl (+0x48) keeps its retail value, so the PREP start
++ * threshold and PLAYEND_WAIT padding are unchanged, and the output joint
++ * (8192 samples) still bounds how far ahead the decoder can run. */
++static int32_t adxt_dec_smpl(int32_t maxdecsmpl)
++{
++    static int mult = -1;
++
++    if (mult < 0) {
++        const char *rt = getenv("P4PC_AXRNA_REALTIME");
++        const char *e = getenv("P4PC_ADXT_DEC_MULT");
++
++        mult = rt != NULL && rt[0] == '1' ? (e != NULL ? atoi(e) : 4) : 1;
++        if (mult < 1) {
++            mult = 1;
++        } else if (mult > 8) {
++            mult = 8;
++        }
++        if (mult != 1) {
++            fprintf(stderr, "adxt: decode cap x%d per server pass\n", mult);
++        }
++    }
++    return maxdecsmpl * mult;
++}
++
+ extern void func_00539818(void);                                   /* SVM lock */
+ extern void func_00539830(void);                                   /* SVM unlock */
+ extern void func_0053ae08(const char *msg);                        /* ADXERR_CallErrFunc1 */
+@@ -248,7 +282,7 @@ static void adxt_nlp_trap_entry(void *obj)
+         func_0054a928(adxt, 0);
+         return;
+     }
+-    ADXSJD_SetMaxDecSmpl(sjd, S32(adxt, 0x48));
++    ADXSJD_SetMaxDecSmpl(sjd, adxt_dec_smpl(S32(adxt, 0x48)));
+     ADXSJD_SetTrapNumSmpl(P4_H2G(sjd), ADXSJD_GetTotalNumSmpl(sjd));
+     ADXSJD_SetTrapDtLen(P4_H2G(sjd), 0);
+     ADXSJD_SetTrapCnt(P4_H2G(sjd), 0);
+@@ -301,7 +335,7 @@ static void adxt_stat_decinfo(uint8_t *adxt)
+     }
+     blk = ADXSJD_GetBlkSmpl(sjd) * 2;
+     S32(adxt, 0x48) = (S32(adxt, 0x48) + blk) / blk * blk;
+-    ADXSJD_SetMaxDecSmpl(sjd, S32(adxt, 0x48));
++    ADXSJD_SetMaxDecSmpl(sjd, adxt_dec_smpl(S32(adxt, 0x48)));
+     if (nloop > 0) {
+         if (S8(adxt, 2) == 2) {
+             S32(adxt, 0x50) = 0;
+diff --git a/src/cri/nadx_sjrbf.c b/src/cri/nadx_sjrbf.c
+index 60df75d..3371699 100644
+--- a/src/cri/nadx_sjrbf.c
++++ b/src/cri/nadx_sjrbf.c
+@@ -11,12 +11,44 @@
+  *
+  * The object (0x40 bytes, 256 in a pool) is guest memory: its vtable is shared with the callers, which reach every operation through it
+  * (the lock wrappers around these bodies are the vtable's entries). The flow counters count the bytes taken from and put on each line. */
++#include <pthread.h>
+ #include <stdint.h>
+ #include <string.h>
+ 
+ #include "cri_mem.h"
+ #include "nadx.h"
+ 
++/* R36S port: a real lock around every joint operation. Retail serialised
++ * these through the SJ/ADXCRS locks, which are no-ops in this port (the
++ * whole CRI layer ran on the game thread). The AXRNA refill thread now
++ * takes data chunks from the output joints while the decoder puts them, so
++ * the ring counters (ndata/nroom/rpos/wpos) and the extra-area mirroring
++ * must be atomic per operation. Recursive: Create calls Reset, and the
++ * error callback may re-enter. */
++static pthread_mutex_t sjrbf_mutex;
++static pthread_once_t sjrbf_mutex_once = PTHREAD_ONCE_INIT;
++
++static void sjrbf_mutex_init(void)
++{
++    pthread_mutexattr_t attr;
++
++    pthread_mutexattr_init(&attr);
++    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
++    pthread_mutex_init(&sjrbf_mutex, &attr);
++    pthread_mutexattr_destroy(&attr);
++}
++
++static void sjrbf_lock(void)
++{
++    pthread_once(&sjrbf_mutex_once, sjrbf_mutex_init);
++    pthread_mutex_lock(&sjrbf_mutex);
++}
++
++static void sjrbf_unlock(void)
++{
++    pthread_mutex_unlock(&sjrbf_mutex);
++}
++
+ #define NADX_SJRBF_POOL 0x007ACCA0u   /* sjrbf_obj[256] */
+ #define NADX_SJRBF_VTBL 0x007ACC68u   /* sjrbf_vtbl */
+ #define NADX_SJRBF_UUID 0x007C6950u   /* sjrbf_uuid */
+@@ -83,7 +115,7 @@ static int usable(NadxSjrbf *rbf, uint32_t null_a, uint32_t null_b, uint32_t unu
+ }
+ 
+ /* SJRBF_Reset: everything is room, nothing is data. */
+-int32_t func_005625b0(void *sj)
++static int32_t func_005625b0_impl(void *sj)
+ {
+     NadxSjrbf *rbf = sj;
+ 
+@@ -101,7 +133,7 @@ int32_t func_005625b0(void *sj)
+ }
+ 
+ /* SJRBF_Create(buf, bsize, xsize): the first free joint of the pool over a ring the caller owns; NULL when all 256 are used. */
+-int32_t func_005623e0(void *buf, int32_t bsize, int32_t xsize)
++static int32_t func_005623e0_impl(void *buf, int32_t bsize, int32_t xsize)
+ {
+     NadxSjrbf *pool = P4_GPTR(NadxSjrbf, NADX_SJRBF_POOL), *rbf;
+     int i;
+@@ -119,12 +151,12 @@ int32_t func_005623e0(void *buf, int32_t bsize, int32_t xsize)
+     rbf->uuid = NADX_SJRBF_UUID;
+     rbf->errfunc = P4_FN_H2G(p3n_sjrbf_error);
+     rbf->errobj = P4_H2G(rbf);
+-    func_005625b0(rbf);
++    func_005625b0_impl(rbf);
+     return (int32_t)P4_H2G(rbf);
+ }
+ 
+ /* SJRBF_Destroy: clear the object, which frees its slot. */
+-int32_t func_005624e0(void *sj)
++static int32_t func_005624e0_impl(void *sj)
+ {
+     NadxSjrbf *rbf = sj;
+ 
+@@ -135,7 +167,7 @@ int32_t func_005624e0(void *sj)
+ }
+ 
+ /* SJRBF_GetNumData(sj, line): the bytes waiting on a line. */
+-int32_t func_00562630(void *sj, int32_t line)
++static int32_t func_00562630_impl(void *sj, int32_t line)
+ {
+     NadxSjrbf *rbf = sj;
+ 
+@@ -148,7 +180,7 @@ int32_t func_00562630(void *sj, int32_t line)
+ }
+ 
+ /* SJRBF_GetChunk(sj, line, nbyte, ck): take up to nbyte contiguous bytes from the line. */
+-int32_t func_005626e0(void *sj, int32_t line, int32_t nbyte, void *ck_)
++static int32_t func_005626e0_impl(void *sj, int32_t line, int32_t nbyte, void *ck_)
+ {
+     NadxSjrbf *rbf = sj;
+     Ck *ck = ck_;
+@@ -180,7 +212,7 @@ int32_t func_005626e0(void *sj, int32_t line, int32_t nbyte, void *ck_)
+ 
+ /* SJRBF_PutChunk(sj, line, ck): a chunk taken from the other line goes onto this one. Data that lies in the extra area, or at the start of
+  * the ring, is mirrored so that both views of a block crossing the end agree. */
+-int32_t func_005628d0(void *sj, int32_t line, void *ck_)
++static int32_t func_005628d0_impl(void *sj, int32_t line, void *ck_)
+ {
+     NadxSjrbf *rbf = sj;
+     Ck *ck = ck_;
+@@ -216,7 +248,7 @@ int32_t func_005628d0(void *sj, int32_t line, void *ck_)
+ 
+ /* SJRBF_UngetChunk(sj, line, ck): hand the last chunk taken from the line back. It must end where the line's position is, or it is an
+  * error; the flow counter still takes the bytes off. */
+-int32_t func_00562aa0(void *sj, int32_t line, void *ck_)
++static int32_t func_00562aa0_impl(void *sj, int32_t line, void *ck_)
+ {
+     NadxSjrbf *rbf = sj;
+     Ck *ck = ck_;
+@@ -253,3 +285,74 @@ int32_t func_00562aa0(void *sj, int32_t line, void *ck_)
+     }
+     return 0;
+ }
++
++/* Locked entries (see sjrbf_lock above). */
++int32_t func_005625b0(void *sj)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_005625b0_impl(sj);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_005623e0(void *buf, int32_t bsize, int32_t xsize)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_005623e0_impl(buf, bsize, xsize);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_005624e0(void *sj)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_005624e0_impl(sj);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_00562630(void *sj, int32_t line)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_00562630_impl(sj, line);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_005626e0(void *sj, int32_t line, int32_t nbyte, void *ck_)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_005626e0_impl(sj, line, nbyte, ck_);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_005628d0(void *sj, int32_t line, void *ck_)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_005628d0_impl(sj, line, ck_);
++    sjrbf_unlock();
++    return r;
++}
++
++int32_t func_00562aa0(void *sj, int32_t line, void *ck_)
++{
++    int32_t r;
++
++    sjrbf_lock();
++    r = func_00562aa0_impl(sj, line, ck_);
++    sjrbf_unlock();
++    return r;
++}
+diff --git a/src/platform/pad/pad_sdl.c b/src/platform/pad/pad_sdl.c
+index fcd5d6a..94b5ac1 100644
+--- a/src/platform/pad/pad_sdl.c
++++ b/src/platform/pad/pad_sdl.c
+@@ -158,6 +158,8 @@ static void rumbleEvent(const SDL_Event *event)
+     }
+ }
+ 
++static void axisLogOpen(void);
++
+ static void openGamepad(SDL_JoystickID id)
+ {
+     if (sGamepad != NULL) {
+@@ -166,6 +168,7 @@ static void openGamepad(SDL_JoystickID id)
+     sGamepad = SDL_OpenGamepad(id);
+     if (sGamepad != NULL) {
+         fprintf(stderr, "p4pc pad: gamepad %s\n", SDL_GetGamepadName(sGamepad));
++        axisLogOpen();
+         sRumbleRefused = 0; /* a new controller has heard nothing yet */
+     }
+ }
+@@ -641,6 +644,92 @@ int p4pc_pad_touch_stick_apply(P4PadSnapshot *out, int dead, int menu)
+     return 1;
+ }
+ 
++/* R36S/H700 port diagnostic: raw stick axes. On the RG40XX-H (muOS-Keys) the
++ * left stick did not move the character and the camera rotated untouched,
++ * with no axis values in the log to tell a mis-mapped axis from a resting
++ * offset or a short travel range. Log the full SDL mapping at open, then
++ * (P4PC_PAD_AXIS_LOG=1, or automatically for a muOS pad; =0 disables) the
++ * raw joystick axes, the mapped gamepad axes and the bytes the game sees,
++ * throttled: at most twice a second, only on a real change, plus a rest
++ * heartbeat every 5 s. */
++static int sAxisLog = -1;
++static int sAxisLogLast[16];
++static int sAxisLogCount;
++static uint64_t sAxisLogAt;
++
++static int axisLogOn(const char *name)
++{
++    if (sAxisLog < 0) {
++        const char *e = getenv("P4PC_PAD_AXIS_LOG");
++
++        sAxisLog = e != NULL ? e[0] == '1' : name != NULL && strstr(name, "muOS") != NULL;
++    }
++    return sAxisLog;
++}
++
++static void axisLogOpen(void)
++{
++    SDL_Joystick *joy = SDL_GetGamepadJoystick(sGamepad);
++    char *mapping = SDL_GetGamepadMapping(sGamepad);
++    char guid[33];
++
++    SDL_GUIDToString(SDL_GetJoystickGUID(joy), guid, sizeof(guid));
++    fprintf(stderr, "p4pc pad: guid %s axes %d buttons %d hats %d\n", guid,
++            SDL_GetNumJoystickAxes(joy), SDL_GetNumJoystickButtons(joy), SDL_GetNumJoystickHats(joy));
++    fprintf(stderr, "p4pc pad: mapping %s\n", mapping != NULL ? mapping : "(none)");
++    SDL_free(mapping);
++    sAxisLogCount = 0;
++    sAxisLogAt = 0;
++}
++
++static void axisLogRead(const P4PadSnapshot *out)
++{
++    SDL_Joystick *joy;
++    int axes[16];
++    int n;
++    int i;
++    int changed = 0;
++    uint64_t now;
++
++    if (sGamepad == NULL || !axisLogOn(SDL_GetGamepadName(sGamepad))) {
++        return;
++    }
++    joy = SDL_GetGamepadJoystick(sGamepad);
++    n = SDL_GetNumJoystickAxes(joy);
++    if (n > 16) {
++        n = 16;
++    }
++    for (i = 0; i < n; i++) {
++        axes[i] = SDL_GetJoystickAxis(joy, i);
++        if (sAxisLogCount != n || abs(axes[i] - sAxisLogLast[i]) >= 1024) {
++            changed = 1;
++        }
++    }
++    now = p4_os_now_ns();
++    if (sAxisLogAt != 0 && now - sAxisLogAt < 500000000ull) {
++        return;
++    }
++    if (!changed && sAxisLogAt != 0 && now - sAxisLogAt < 5000000000ull) {
++        return;
++    }
++    fprintf(stderr, "p4pc pad: axes raw");
++    for (i = 0; i < n; i++) {
++        fprintf(stderr, " a%d=%d", i, axes[i]);
++        sAxisLogLast[i] = axes[i];
++    }
++    sAxisLogCount = n;
++    fprintf(stderr, " | mapped lx=%d ly=%d rx=%d ry=%d lt=%d rt=%d dead=%d | game lx=%u ly=%u rx=%u ry=%u\n",
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_LEFTX),
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_LEFTY),
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_RIGHTX),
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_RIGHTY),
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER),
++            SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER),
++            sStickDead, out->lx, out->ly, out->rx, out->ry);
++    fflush(stderr);
++    sAxisLogAt = now;
++}
++
+ static void readGamepad(P4PadSnapshot *out)
+ {
+     Sint16 lt, rt;
+@@ -679,6 +768,7 @@ static void readGamepad(P4PadSnapshot *out)
+     p4pc_pad_stick(SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_RIGHTX), SDL_GetGamepadAxis(sGamepad, SDL_GAMEPAD_AXIS_RIGHTY), sStickDead, &x, &y);
+     out->rx = x;
+     out->ry = y;
++    axisLogRead(out);
+ }
+ 
+ static uint16_t autoButtonBit(const char *name, size_t len);
+diff --git a/src/platform/sound/axrna.c b/src/platform/sound/axrna.c
+index bf49da6..151f11b 100644
+--- a/src/platform/sound/axrna.c
++++ b/src/platform/sound/axrna.c
+@@ -41,11 +41,17 @@
+  *
+  * Units: volume is 1/10 dB (0 = full), pan -15..15 per channel (ADXT_SetOutPan). */
+ #include <math.h>
++#include <pthread.h>
++#include <sched.h>
+ #include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
++#include <time.h>
+ 
  #include "p4snd.h"
-@@ -155,6 +156,28 @@ static void axrna_report(AXRNA_OBJ *rna, uint32_t cnt)
+ #include "p4pc/gmem.h"
++#include "p4pc/os.h"
+ #include "../../cri/cri_mem.h"
+ 
+ #define AXRNA_MAX_OBJ 16
+@@ -88,6 +94,76 @@ static int32_t axrna_init_cnt;
+ static void (*axrna_err_func)(void *obj, char *msg);
+ static void *axrna_err_obj;
+ 
++/* R36S port: every entry point below takes this lock. The refill thread
++ * (axrna_refill_main) moves PCM from the joints into the mixer ring between
++ * game frames, so the renderer state (heard, play/trans switches, voice) is
++ * no longer game-thread-only. Recursive: the error callback and nested
++ * AXRNA calls from guest code may re-enter. The joint operations themselves
++ * are serialised inside nadx_sjrbf.c, whose retail locks are no-ops here. */
++static pthread_mutex_t axrna_mutex;
++static pthread_once_t axrna_mutex_once = PTHREAD_ONCE_INIT;
++
++static void axrna_mutex_init(void)
++{
++    pthread_mutexattr_t attr;
++
++    pthread_mutexattr_init(&attr);
++    pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
++    pthread_mutex_init(&axrna_mutex, &attr);
++    pthread_mutexattr_destroy(&attr);
++}
++
++static void axrna_lock(void)
++{
++    pthread_once(&axrna_mutex_once, axrna_mutex_init);
++    pthread_mutex_lock(&axrna_mutex);
++}
++
++static void axrna_unlock(void)
++{
++    pthread_mutex_unlock(&axrna_mutex);
++}
++
++/* P4PC_AXRNA_REALTIME=1 (the handheld launcher): report/transfer against the
++ * mixer's real consumption instead of only the pass-count IOP model. */
++static int axrna_realtime_on(void)
++{
++    static int realtime = -1;
++
++    if (realtime < 0) {
++        const char *e = getenv("P4PC_AXRNA_REALTIME");
++
++        realtime = e != NULL && e[0] == '1';
++    }
++    return realtime;
++}
++
++/* Refill period in ms (P4PC_AXRNA_REFILL_MS, default 5, 0 = no thread, the
++ * pre-thread behaviour). Only with realtime on and a real-time clock: a
++ * virtual-clock/lockstep run must stay frame-driven and deterministic. */
++static int axrna_refill_ms(void)
++{
++    static int ms = -1;
++
++    if (ms < 0) {
++        const char *e = getenv("P4PC_AXRNA_REFILL_MS");
++
++        ms = e != NULL ? atoi(e) : 5;
++        if (ms < 0) {
++            ms = 0;
++        } else if (ms > 50) {
++            ms = 50;
++        }
++        if (!axrna_realtime_on() || p4_os_virtual_clock()) {
++            ms = 0;
++        }
++    }
++    return ms;
++}
++
++static void axrna_refill_start(void);
++static void axrna_refill_stop(void);
++
+ static AXRNA_OBJ *axrna_table(void)
+ {
+     if (axrna_objs == NULL) {
+@@ -143,6 +219,42 @@ static void axrna_start_run(AXRNA_OBJ *rna, uint32_t cnt)
+     rna->start_tick = (int64_t)floor(axrna_tick_time(cnt) + AXRNA_START_TICKS);
+ }
+ 
++/* R36S port (P4PC_AXRNA_REALTIME=1): on a handheld that cannot hold 30 FPS the
++ * pass-count model opens transfer room slower than the mixer consumes in real
++ * time, so the music stream starves even though decoded PCM is waiting in the
++ * joints (stream-gaps in the device log, callbacks never late). Report at
++ * least the mixer's real consumption minus a lag, so the ring refills up to
++ * the IOP window. With the refill thread running the report is fresh every
++ * few ms, so the lag only needs to cover one IOP block (~10.7 ms) instead of
++ * the retail start lag (~6.25 blocks, ~66 ms): the ring then holds up to
++ * ~175 ms of audio instead of ~120 ms. Monotonic and capped at written, like
++ * the model. Off by default: retail/lockstep runs keep the model. */
++static void axrna_report_realtime(AXRNA_OBJ *rna)
++{
++    uint32_t lag;
++    uint32_t consumed;
++    uint32_t real;
++    uint32_t written;
++
++    if (!axrna_realtime_on() || !rna->play_sw || rna->voice == NULL || rna->sfreq <= 0) {
++        return;
++    }
++    if (axrna_refill_ms() > 0) {
++        lag = (uint32_t)((uint64_t)(uint32_t)rna->sfreq * 512u / 48000u);
++    } else {
++        lag = (uint32_t)((uint64_t)(uint32_t)rna->sfreq * 512u * 25u / (48000u * 4u));
++    }
++    consumed = p4snd_stream_consumed(rna->voice);
++    real = consumed > lag ? consumed - lag : 0;
++    written = axrna_written(rna);
++    if ((int32_t)(real - written) > 0) {
++        real = written;
++    }
++    if ((int32_t)(real - rna->heard) > 0) {
++        rna->heard = real;
++    }
++}
++
+ /* The pass's report: whole blocks since the run's start, at the stream's rate (512 SPU2 output
+  * samples per block), never more than was pushed. */
+ static void axrna_report(AXRNA_OBJ *rna, uint32_t cnt)
+@@ -152,6 +264,7 @@ static void axrna_report(AXRNA_OBJ *rna, uint32_t cnt)
+     uint32_t heard;
+ 
+     if (!rna->play_sw || blocks <= 0) {
++        axrna_report_realtime(rna);
          return;
      }
      heard = rna->heard_start + (uint32_t)((uint64_t)blocks * (uint32_t)rna->sfreq * 512u / 48000u);
-+    /* R36S port (P4PC_AXRNA_REALTIME=1): on a handheld that cannot hold 30 FPS the
-+     * pass-count model above opens transfer room slower than the mixer consumes in
-+     * real time, so the music stream starves even though decoded PCM is waiting in
-+     * the joints (stream-gaps in the device log, callbacks never late). Report at
-+     * least the mixer's real consumption minus the IOP start lag (~6.25 blocks),
-+     * so each pass refills the ring up to the window. Monotonic and capped at
-+     * written, like the model. Off by default: retail/lockstep runs keep the model. */
+@@ -161,6 +274,7 @@ static void axrna_report(AXRNA_OBJ *rna, uint32_t cnt)
+     if ((int32_t)(heard - rna->heard) > 0) {
+         rna->heard = heard;
+     }
++    axrna_report_realtime(rna);
+ }
+ 
+ static void axrna_apply_gains(AXRNA_OBJ *rna)
+@@ -183,17 +297,31 @@ static void axrna_apply_gains(AXRNA_OBJ *rna)
+ 
+ void AXRNA_Init(void)
+ {
++    axrna_lock();
+     if (axrna_init_cnt == 0) {
+         memset(axrna_table(), 0, sizeof(AXRNA_OBJ) * AXRNA_MAX_OBJ);
+     }
+     axrna_init_cnt++;
++    axrna_unlock();
+ }
+ 
+ void AXRNA_Finish(void)
+ {
+     int32_t i;
++    int last = 0;
+ 
++    axrna_lock();
+     if (axrna_init_cnt > 0 && --axrna_init_cnt == 0) {
++        last = 1;
++    }
++    axrna_unlock();
++    if (!last) {
++        return;
++    }
++    /* Join outside the lock: the refill thread takes it every period. */
++    axrna_refill_stop();
++    axrna_lock();
 +    {
-+        static int realtime = -1;
-+        if (realtime < 0) {
-+            const char *e = getenv("P4PC_AXRNA_REALTIME");
-+            realtime = e != NULL && e[0] == '1';
-+        }
-+        if (realtime && rna->voice != NULL && rna->sfreq > 0) {
-+            uint32_t lag = (uint32_t)((uint64_t)(uint32_t)rna->sfreq * 512u * 25u / (48000u * 4u));
-+            uint32_t consumed = p4snd_stream_consumed(rna->voice);
-+            uint32_t real = consumed > lag ? consumed - lag : 0;
-+            if ((int32_t)(real - heard) > 0) {
-+                heard = real;
-+            }
+         AXRNA_OBJ *tab = axrna_table();
+ 
+         for (i = 0; i < AXRNA_MAX_OBJ; i++) {
+@@ -203,19 +331,22 @@ void AXRNA_Finish(void)
+         }
+         memset(tab, 0, sizeof(AXRNA_OBJ) * AXRNA_MAX_OBJ);
+     }
++    axrna_unlock();
+ }
+ 
+ void AXRNA_EntryErrFunc(void (*func)(void *obj, char *msg), void *obj)
+ {
++    axrna_lock();
+     axrna_err_func = func;
+     axrna_err_obj = obj;
++    axrna_unlock();
+ }
+ 
+ /* The decomp's ADXRNA_Create front end (re4/adx_rnaa.c) declares (nch, sj) but is called by
+  * ADXT_Create with (sjo, maxnch, work), so the two arguments currently arrive as (joint array,
+  * channel count). Both are 32-bit integers: the channel count is the small one and the joint array
+  * a guest address (an array of guest addresses of joints); either order is read the same way. */
+-AXRNA_OBJ *AXRNA_Create(uint32_t arg0, uint32_t arg1)
++static AXRNA_OBJ *axrna_create_locked(uint32_t arg0, uint32_t arg1)
+ {
+     AXRNA_OBJ *tab = axrna_table();
+     AXRNA_OBJ *rna = NULL;
+@@ -265,6 +396,16 @@ AXRNA_OBJ *AXRNA_Create(uint32_t arg0, uint32_t arg1)
+     return rna;
+ }
+ 
++AXRNA_OBJ *AXRNA_Create(uint32_t arg0, uint32_t arg1)
++{
++    AXRNA_OBJ *rna;
++
++    axrna_lock();
++    rna = axrna_create_locked(arg0, arg1);
++    axrna_unlock();
++    return rna;
++}
++
+ int p4snd_adxt_set_category(uint32_t adxt, int category)
+ {
+     const uint32_t size = (uint32_t)sizeof(AXRNA_OBJ);
+@@ -275,28 +416,35 @@ int p4snd_adxt_set_category(uint32_t adxt, int category)
+     /* ADXT keeps its renderer at +0x0c (decomp adx_tlk.c, adxt->rna). The caller has checked
+      * that word is readable guest memory; only a word naming one of this file's live renderer
+      * objects is followed, anything else is refused. */
++    axrna_lock();
+     if (axrna_objs == NULL || adxt == 0 || (adxt & 3u)) {
++        axrna_unlock();
+         return -1;
+     }
+     base = P4_H2G(axrna_objs);
+     addr = P4_G32(adxt + 0x0cu);
+     if (addr < base || addr - base >= size * AXRNA_MAX_OBJ || (addr - base) % size) {
++        axrna_unlock();
+         return -1;
+     }
+     rna = &axrna_objs[(addr - base) / size];
+     if (!rna->used || rna->voice == NULL) {
++        axrna_unlock();
+         return -1;
+     }
+     p4snd_voice_set_category(rna->voice, category);
++    axrna_unlock();
+     return 0;
+ }
+ 
+ void AXRNA_Destroy(AXRNA_OBJ *rna)
+ {
++    axrna_lock();
+     if (rna != NULL && rna->used) {
+         p4snd_voice_destroy(rna->voice);
+         memset(rna, 0, sizeof(*rna));
+     }
++    axrna_unlock();
+ }
+ 
+ /* Moves decoded PCM from the joints into the voice ring, at most what PS2RNA would report free.
+@@ -343,11 +491,94 @@ static void axrna_transfer(AXRNA_OBJ *rna)
+     p4snd_stream_commit(rna->voice, (uint32_t)n);
+ }
+ 
++/* R36S port: the refill thread. The game-thread pass (AXRNA_ExecServer) only
++ * runs once per rendered frame, so at 11-19 FPS the ring was refilled in
++ * 55-90 ms sawteeth and any longer hitch (loading flip, shader compile) ran
++ * it dry: stream-gaps with the device callbacks never late. This thread
++ * reports the mixer's real consumption and tops the ring up from the joints
++ * every P4PC_AXRNA_REFILL_MS, independent of frames. It only moves PCM the
++ * decoder already produced (the decode supply itself is raised in
++ * adxt_svr.c); the IOP window, GetNumData semantics and buffer sizes are
++ * unchanged. Movie/cutscene audio does not go through AXRNA. */
++static pthread_t axrna_refill_thread;
++static int axrna_refill_started;
++static volatile int axrna_refill_stop_flag;
++
++static void *axrna_refill_main(void *arg)
++{
++    int ms = axrna_refill_ms();
++    struct timespec period;
++
++    (void)arg;
++    /* Sound first: ask for a real-time class; unprivileged runs just keep
++     * the process priority (the launcher already nices the process). */
++    {
++        struct sched_param param;
++
++        memset(&param, 0, sizeof(param));
++        param.sched_priority = 1;
++        if (pthread_setschedparam(pthread_self(), SCHED_RR, &param) == 0) {
++            fprintf(stderr, "axrna: refill thread every %d ms (SCHED_RR)\n", ms);
++        } else {
++            fprintf(stderr, "axrna: refill thread every %d ms\n", ms);
 +        }
 +    }
-     if ((int32_t)(heard - written) > 0) {
-         heard = written;
++    period.tv_sec = ms / 1000;
++    period.tv_nsec = (long)(ms % 1000) * 1000000L;
++    while (!axrna_refill_stop_flag) {
++        int32_t i;
++
++        nanosleep(&period, NULL);
++        if (axrna_refill_stop_flag || axrna_objs == NULL) {
++            continue;
++        }
++        axrna_lock();
++        for (i = 0; i < AXRNA_MAX_OBJ; i++) {
++            AXRNA_OBJ *rna = &axrna_objs[i];
++
++            if (rna->used && rna->trans_sw && rna->voice != NULL) {
++                axrna_report_realtime(rna);
++                axrna_transfer(rna);
++            }
++        }
++        axrna_unlock();
++    }
++    return NULL;
++}
++
++static void axrna_refill_start(void)
++{
++    if (axrna_refill_started || axrna_refill_ms() <= 0) {
++        return;
++    }
++    axrna_refill_stop_flag = 0;
++    if (pthread_create(&axrna_refill_thread, NULL, axrna_refill_main, NULL) == 0) {
++        axrna_refill_started = 1;
++    } else {
++        fprintf(stderr, "axrna: refill thread failed to start; frame-rate refill only\n");
++    }
++}
++
++static void axrna_refill_stop(void)
++{
++    if (!axrna_refill_started) {
++        return;
++    }
++    axrna_refill_stop_flag = 1;
++    pthread_join(axrna_refill_thread, NULL);
++    axrna_refill_started = 0;
++}
++
+ void AXRNA_ExecServer(void)
+ {
+     int32_t i;
+-    AXRNA_OBJ *tab = axrna_table();
+-    uint32_t cnt = axrna_pass_count();
++    AXRNA_OBJ *tab;
++    uint32_t cnt;
++
++    axrna_lock();
++    axrna_refill_start();
++    tab = axrna_table();
++    cnt = axrna_pass_count();
+ 
+     /* Each pass first takes the IOP's report, then fills the buffer up to it: retail's EE reports
+      * the buffer full (0x2000 samples) after a pass once the joints keep up. */
+@@ -372,20 +603,26 @@ void AXRNA_ExecServer(void)
+             axrna_transfer(rna);
+         }
      }
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetAdjsfreqFlg(AXRNA_OBJ *rna, int32_t flg)
+ {
++    axrna_lock();
+     rna->adjsfreq = flg;
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetStmHdInfo(AXRNA_OBJ *rna, void *hdinfo)
+ {
++    axrna_lock();
+     rna->stmhd = P4_H2G(hdinfo);
++    axrna_unlock();
+ }
+ 
+ void AXRNA_DiscardData(AXRNA_OBJ *rna, int32_t nsmpl)
+ {
++    axrna_lock();
+     if (nsmpl > 0) {
+         uint32_t n = p4snd_stream_discard(rna->voice, (uint32_t)nsmpl);
+ 
+@@ -393,56 +630,78 @@ void AXRNA_DiscardData(AXRNA_OBJ *rna, int32_t nsmpl)
+         rna->heard += n;
+         rna->heard_start += n;
+     }
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetBitPerSmpl(AXRNA_OBJ *rna, int32_t bps)
+ {
++    axrna_lock();
+     rna->bps = bps;
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetOutPan(AXRNA_OBJ *rna, int32_t ch, int32_t pan)
+ {
++    axrna_lock();
+     if ((uint32_t)ch < P4SND_MAX_CH) {
+         rna->pan[ch] = pan;
+         axrna_apply_gains(rna);
+     }
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetOutVol(AXRNA_OBJ *rna, int32_t vol)
+ {
++    axrna_lock();
+     rna->vol = vol;
+     axrna_apply_gains(rna);
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetSfreq(AXRNA_OBJ *rna, int32_t sfreq)
+ {
++    axrna_lock();
+     rna->sfreq = sfreq;
+     p4snd_voice_set_rate(rna->voice, sfreq);
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetNumChan(AXRNA_OBJ *rna, int32_t nch)
+ {
++    axrna_lock();
+     if (nch >= 1 && nch <= rna->maxnch) {
+         rna->nch = nch;
+         axrna_apply_gains(rna);
+     }
++    axrna_unlock();
+ }
+ 
+ int32_t AXRNA_GetNumRoom(AXRNA_OBJ *rna)
+ {
+-    int32_t room = AXRNA_IOP_FRAMES - axrna_data(rna);
++    int32_t room;
+ 
++    axrna_lock();
++    room = AXRNA_IOP_FRAMES - axrna_data(rna);
++    axrna_unlock();
+     return room > 0 ? room : 0;
+ }
+ 
+ int32_t AXRNA_GetNumData(AXRNA_OBJ *rna)
+ {
+-    return axrna_data(rna);
++    int32_t data;
++
++    axrna_lock();
++    data = axrna_data(rna);
++    axrna_unlock();
++    return data;
+ }
+ 
+ void AXRNA_SetPlaySw(AXRNA_OBJ *rna, int32_t sw)
+ {
+-    int32_t was = rna->play_sw;
++    int32_t was;
++
++    axrna_lock();
++    was = rna->play_sw;
+ 
+     rna->play_sw = sw != 0;
+     p4snd_voice_play(rna->voice, rna->play_sw);
+@@ -453,24 +712,42 @@ void AXRNA_SetPlaySw(AXRNA_OBJ *rna, int32_t sw)
+         rna->last_cnt = axrna_pass_count();
+         axrna_start_run(rna, rna->last_cnt);
+     }
++    axrna_unlock();
+ }
+ 
+ void AXRNA_SetTransSw(AXRNA_OBJ *rna, int32_t sw)
+ {
++    axrna_lock();
+     rna->trans_sw = sw != 0;
++    axrna_unlock();
+ }
+ 
+ int32_t AXRNA_GetSfreq(AXRNA_OBJ *rna)
+ {
+-    return rna->sfreq;
++    int32_t sfreq;
++
++    axrna_lock();
++    sfreq = rna->sfreq;
++    axrna_unlock();
++    return sfreq;
+ }
+ 
+ int32_t AXRNA_GetOutVol(AXRNA_OBJ *rna)
+ {
+-    return rna->vol;
++    int32_t vol;
++
++    axrna_lock();
++    vol = rna->vol;
++    axrna_unlock();
++    return vol;
+ }
+ 
+ int32_t AXRNA_GetOutPan(AXRNA_OBJ *rna, int32_t ch)
+ {
+-    return (uint32_t)ch < P4SND_MAX_CH ? rna->pan[ch] : 0;
++    int32_t pan;
++
++    axrna_lock();
++    pan = (uint32_t)ch < P4SND_MAX_CH ? rna->pan[ch] : 0;
++    axrna_unlock();
++    return pan;
+ }
+diff --git a/src/render/p4gl_camera.c b/src/render/p4gl_camera.c
+index 201e651..4f3bcdc 100644
+--- a/src/render/p4gl_camera.c
++++ b/src/render/p4gl_camera.c
+@@ -8,6 +8,7 @@
+ #include <string.h>
+ #include <stdlib.h>
+ #include <math.h>
++#include <stdatomic.h>
+ 
+ #include "p4gl.h"
+ #include "p4pc/platform.h"
+@@ -20,6 +21,30 @@
+ #include "p4pc/mod_services.h"
+ #endif
+ 
++/* R36S port: a degenerate camera can repeat every frame and flood the log
++ * (the device log is the diagnostic channel). Log the first occurrence with
++ * its values, count the rest silently, and print the total at exit. */
++static _Atomic unsigned long sDegenerateCount;
++
++static void degenerate_total(void)
++{
++    unsigned long n = atomic_load_explicit(&sDegenerateCount, memory_order_relaxed);
++
++    if (n > 0) {
++        fprintf(stderr, "p4gl_camera: degenerate camera total: %lu occurrence(s)\n", n);
++    }
++}
++
++static void degenerate_note(float vwX, float vwY, float nearPlane, float farPlane)
++{
++    if (atomic_fetch_add_explicit(&sDegenerateCount, 1, memory_order_relaxed) == 0) {
++        fprintf(stderr, "p4gl_camera: degenerate camera (view window %g x %g, near %g, far %g)\n",
++                (double)vwX, (double)vwY, (double)nearPlane, (double)farPlane);
++        fprintf(stderr, "p4gl_camera: further degenerate cameras counted silently, total at exit\n");
++        atexit(degenerate_total);
++    }
++}
++
+ /* RwCameraClearMode bits (rwcore.h:4584-4585). */
+ #define P4_CAMERA_CLEAR_IMAGE 0x1u
+ #define P4_CAMERA_CLEAR_Z 0x2u
+@@ -373,8 +398,7 @@ int p4gl_camera_object_matrix(const void *ltm, const void *camera, float m[4][4]
+     vwX = view[0];
+     vwY = view[1];
+     if (!(vwX > 0.0f) || !(vwY > 0.0f) || !(nearPlane > 0.0f) || !(farPlane > nearPlane)) {
+-        fprintf(stderr, "p4gl_camera: degenerate camera (view window %g x %g, near %g, far %g)\n",
+-                (double)vwX, (double)vwY, (double)nearPlane, (double)farPlane);
++        degenerate_note(vwX, vwY, nearPlane, farPlane);
+         return 0;
+     }
+ 
+@@ -469,8 +493,7 @@ int p4gl_camera_projection(const void *camera, float out[8])
+     vwY = view[1];
+ 
+     if (!(vwX > 0.0f) || !(vwY > 0.0f) || !(nearPlane > 0.0f) || !(farPlane > nearPlane)) {
+-        fprintf(stderr, "p4gl_camera: degenerate camera (view window %g x %g, near %g, far %g)\n",
+-                (double)vwX, (double)vwY, (double)nearPlane, (double)farPlane);
++        degenerate_note(vwX, vwY, nearPlane, farPlane);
+         return 0;
+     }
+     out[0] = -1.0f / vwX;
 diff --git a/src/render/p4gl_context.c b/src/render/p4gl_context.c
 index e773fa1..8802e35 100644
 --- a/src/render/p4gl_context.c
@@ -101,7 +1027,7 @@ index cb3fe9b..84c1274 100644
                                        GLint dy0, GLint dx1, GLint dy1, GLbitfield mask, GLenum filter);
  extern void (P4GL_APIENTRY *p4gl_glFrontFace)(GLenum mode);
 diff --git a/src/render/p4gl_raster.c b/src/render/p4gl_raster.c
-index a969c79..b5ab696 100644
+index a969c79..0e9abb7 100644
 --- a/src/render/p4gl_raster.c
 +++ b/src/render/p4gl_raster.c
 @@ -1364,6 +1364,23 @@ static void frameCopy(RasterSlot *s)
@@ -129,10 +1055,21 @@ index a969c79..b5ab696 100644
      p4gl_glGetIntegerv(0x8CAAu /* GL_READ_FRAMEBUFFER_BINDING */, &readFramebuffer);
      p4gl_glGetIntegerv(0x8CA6u /* GL_DRAW_FRAMEBUFFER_BINDING */, &drawFramebuffer);
 diff --git a/src/render/p4gl_rt.c b/src/render/p4gl_rt.c
-index ea12201..ab49f37 100644
+index ea12201..ea382d5 100644
 --- a/src/render/p4gl_rt.c
 +++ b/src/render/p4gl_rt.c
-@@ -98,7 +98,7 @@ typedef struct Chunk {
+@@ -6,6 +6,10 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#if defined(__linux__)
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
+ 
+ /* On Windows SDL_CreateThread hands _beginthreadex and _endthreadex over as function pointers, which the CRT guard reads as callbacks of the wrong shape;
+  * with NULL SDL creates the thread itself. */
+@@ -98,7 +102,7 @@ typedef struct Chunk {
      X(ColorMask) X(BlendEquation) X(BlendFuncSeparate) X(BlendColor) X(Uniform3f) X(Uniform3fv) X(Uniform4f) X(Uniform4fv) X(UniformMatrix3fv) \
      X(UniformMatrix4fv) X(GenFramebuffers) X(BindFramebuffer) X(FramebufferTexture2D) X(CheckFramebufferStatus) X(ReadPixels) X(GenRenderbuffers) \
      X(DeleteFramebuffers) X(DeleteRenderbuffers) X(BindRenderbuffer) X(RenderbufferStorage) X(FramebufferRenderbuffer) X(ProgramParameteri) X(GetProgramBinary) \
@@ -141,7 +1078,7 @@ index ea12201..ab49f37 100644
  
  static struct {
  #define X(n) __typeof__(p4gl_gl##n) n;
-@@ -185,7 +185,7 @@ enum {
+@@ -185,7 +189,7 @@ enum {
  #define X(n, p, c, wl, u) OP_##n,
      RT_SCALAR(X)
  #undef X
@@ -150,7 +1087,7 @@ index ea12201..ab49f37 100644
  };
  
  /* Calls that wait for the render thread. The caller's stack holds the arguments and the result. */
-@@ -252,7 +252,7 @@ static const char *const kOpName[] = {
+@@ -252,7 +256,7 @@ static const char *const kOpName[] = {
  #define X(n, p, c, wl, u) #n,
      RT_SCALAR(X)
  #undef X
@@ -159,7 +1096,7 @@ index ea12201..ab49f37 100644
  };
  
  #ifdef P3_GL_TRACE
-@@ -559,6 +559,20 @@ static int unpack_bytes(GLenum format, GLenum type, GLsizei w, GLsizei h, size_t
+@@ -559,6 +563,20 @@ static int unpack_bytes(GLenum format, GLenum type, GLsizei w, GLsizei h, size_t
  RT_SCALAR(X)
  #undef X
  
@@ -180,7 +1117,7 @@ index ea12201..ab49f37 100644
  static void P4GL_APIENTRY rt_BindFramebuffer(GLenum target, GLuint fb)
  {
      if (!S.on) {
-@@ -1686,6 +1700,12 @@ static RT_NOINLINE void exec_chunk(Chunk *c)
+@@ -1686,6 +1704,12 @@ static RT_NOINLINE void exec_chunk(Chunk *c)
          RT_SCALAR(X)
  #undef X
          case OP_BINDFRAMEBUFFER: R.BindFramebuffer((GLenum)w[0], (GLuint)w[1]); break;
@@ -193,21 +1130,7 @@ index ea12201..ab49f37 100644
          case OP_PIXELSTORE: R.PixelStorei((GLenum)w[0], (GLint)w[1]); break;
          case OP_TEXIMAGE:
              R.TexImage2D((GLenum)w[0], (GLint)w[1], (GLint)w[2], (GLsizei)w[3], (GLsizei)w[4], (GLint)w[5], (GLenum)w[6], (GLenum)w[7],
-diff --git a/src/render/p4gl_rt.c b/src/render/p4gl_rt.c
---- a/src/render/p4gl_rt.c
-+++ b/src/render/p4gl_rt.c
-@@ -5,6 +5,10 @@
- #include <stdio.h>
- #include <stdlib.h>
- #include <string.h>
-+#if defined(__linux__)
-+#include <sys/syscall.h>
-+#include <unistd.h>
-+#endif
- 
- /* On Windows SDL_CreateThread hands _beginthreadex and _endthreadex over as function pointers, which the CRT guard reads as callbacks of the wrong shape;
-  * with NULL SDL creates the thread itself. */
-@@ -1788,6 +1792,22 @@ static RT_NOINLINE int SDLCALL render_main(void *unused)
+@@ -1769,6 +1793,20 @@ static RT_NOINLINE int SDLCALL render_main(void *unused)
  {
      (void)unused;
      float_adopt();
