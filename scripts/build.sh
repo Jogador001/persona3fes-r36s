@@ -183,5 +183,5 @@ cmake -S "$work/Orpheus" -B "$work/build-r36s" -G Ninja \
 ninja -C "$work/build-r36s" p3pc
 
 # ---- Pacote PortMaster
-sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote" v0.4.0
-echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s-v0.4.0.zip"
+sh "$here/scripts/package.sh" "$work/build-r36s/p3pc" "$work/deps-aarch64" "$here/pacote" v0.5.0
+echo "build: pronto. Pacote em $here/pacote e $here/persona3fes-r36s-v0.5.0.zip"

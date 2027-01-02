@@ -1,9 +1,10 @@
 ![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, abre direto no jogo](docs/images/banner.png)
 
-# Persona 3 FES no R36S (persona3fes-r36s)
+# Persona 3 FES no R36S e H700/muOS (persona3fes-r36s)
 
 Port nativo de **Shin Megami Tensei: Persona 3 FES** para o console portátil **R36S**
-(Rockchip RK3326, Cortex-A35, Mali-G31, 1 GB de RAM, tela 640×480), entregue no
+(Rockchip RK3326, Cortex-A35, Mali-G31, 1 GB de RAM, tela 640×480) e para
+aparelhos **Allwinner H700 com muOS** (ex.: Anbernic RG40XX-H), entregue no
 formato **PortMaster**. **Sem interface e sem menu: abriu o item na lista de
 Ports, o jogo começa.** O idioma é o da sua ISO.
 
@@ -39,20 +40,28 @@ de tela, o launcher tenta uma vez com o driver de vídeo SDL automático.
 Na linha dos ports nativos do R36S (ex.: o Persona 4 Golden do NextOS, cuja
 camada de plataforma o Orpheus herda via Izanagi):
 
-- **Patches nossos no Orpheus** (v0.4.0, `patches/orpheus-r36s-perf.patch`,
+- **Patches nossos no Orpheus** (v0.4.0/v0.5.0, `patches/orpheus-r36s-perf.patch`,
   todos atrás de env): áudio em tempo real (`P4PC_AXRNA_REALTIME=1` — o stream
   de música parava de secar só quando o FPS voltava a 30, porque o modelo IOP
   abria espaço de transferência no ritmo dos passes do jogo, não no consumo
-  real do mixer; buffer maior não curava), frame anterior em meia resolução
-  (`P4PC_FEEDBACK_HALF=1`, a cópia fullscreen de feedback cai a 1/4 dos
-  pixels), invalidação de depth/stencil após o present
+  real do mixer; buffer maior não curava), frame anterior reduzido
+  (`P4PC_FEEDBACK_HALF=2` na v0.5.0: 1/4 por lado, a cópia fullscreen de
+  feedback cai a 1/16 dos pixels), invalidação de depth/stencil após o present
   (`P4PC_INVALIDATE_DS=1`, o Mali tile-based não armazena tiles mortos) e
-  fence por frame regulando a fila GPU (`P4PC_FRAMES_IN_FLIGHT=2`);
+  fence por frame regulando a fila GPU (`P4PC_FRAMES_IN_FLIGHT=3` na v0.5.0);
+- **Suporte H700/muOS** (v0.5.0, `patches/sdl3-mali-fbdev.patch`): driver
+  `mali` no nosso SDL3 (EGL/GLES direto no framebuffer ARM, flip da GPU, sem
+  cópia pela CPU) para aparelhos sem DRM/KMS; o launcher detecta muOS/H700 e
+  escolhe o caminho sozinho, mesmo pacote e mesmo binário do jogo;
 - **Binário em O3** (v0.4.0; `P4_OPT`/`P4_PORT64_OPT`, era O2 — o SDL já era
   O3), com as guardas no-FMA/UB do Orpheus conferindo o resultado;
-- **Resolução interna 480×336** (v0.3.1) em tela 640×480 4:3: 56% dos pixels
-  de 640×448, menos fill/blit/feedback fullscreen na Mali-G31 (tile-based).
-  Custo: imagem um pouco mais suave no upscale, texto menos nítido;
+- **Resolução interna 480×336** (v0.3.1) em tela 640×480 4:3, mantida na
+  v0.5.0: em vez de baixar mais a resolução, a CPU ociosa ajuda — skinning
+  na CPU (`P4PC_GPU_SKIN=0`), render thread fixa num núcleo próprio
+  (`P4PC_RENDER_CPU=1`) e estatísticas da render thread no log. O log da
+  v0.4.0 mostrou áreas médias a 15–22 FPS e batalha a 11,6–16,4 FPS com a
+  thread do jogo a 13–20% (espera de GPU/present; CPU e GPU dividem a
+  banda de memória, então o ganho tem teto);
 - **30 FPS sem vsync** (v0.3.1), o ritmo original do jogo segurado pelo pacing
   `carry` no relógio, sem esperar o blank do painel de 106,7 Hz no swap —
   nos logs da v0.3.0 os tempos de quadro vinham quantizados (47/57/66/76 ms)
@@ -67,7 +76,7 @@ camada de plataforma o Orpheus herda via Izanagi):
   (quadro com mais de 16,7 ms de CPU despenca de 30 para 15–20 FPS) com a
   render thread desligada. A v0.3.0 não define a variável (o SDL3 do pacote só
   tem ALSA mesmo), força `P4PC_PACING=carry` e a render thread com
-  profundidade 3 (v0.3.1; era 2), e pede um buffer de áudio maior ao ALSA
+  profundidade 4 (v0.5.0; era 3), e pede um buffer de áudio maior ao ALSA
   (4096 quadros, ~85 ms, v0.3.1) para não picotar quando a CPU está desenhando. O log passa a trazer
   linhas `p4diag: perf` a cada 10 s (FPS e ocupação de CPU por área) para
   medir o próximo teste — nada aparece na tela;
@@ -101,7 +110,7 @@ sh scripts/build.sh            # baixa Orpheus + zig, aplica o patch,
 ```
 
 O resultado fica em `pacote/` (launcher + `persona3fes/`), pronto para copiar ao
-cartão, e em `persona3fes-r36s-v0.4.0.zip`. Compilar não precisa de nenhum
+cartão, e em `persona3fes-r36s-v0.5.0.zip`. Compilar não precisa de nenhum
 arquivo do jogo; para rodar, só a sua ISO.
 
 ## Estado e riscos honestos
@@ -117,8 +126,12 @@ arquivo do jogo; para rodar, só a sua ISO.
   **v0.3.1** atacou isso (resolução interna menor, sem vsync, cache de
   rasters, render thread mais profunda, buffer de áudio maior): a imagem mais
   suave não incomodou, mas o áudio seguiu picotando e o FPS instável. A
-  **v0.4.0** vai à causa no código (patches de áudio/feedback/invalidação,
-  fence por frame e binário O3). O reteste no aparelho é quem confirma.
+  **v0.4.0** foi à causa no código (patches de áudio/feedback/invalidação,
+  fence por frame e binário O3): no teste real o FPS ficou estável no geral e
+  o som muito melhor, mas áreas médias seguiram a 15–22 FPS, a batalha a
+  11,6–16,4 FPS e restaram picotadas ocasionais. A **v0.5.0** junta o suporte
+  universal H700/muOS com CPU ajudando (skinning na CPU, afinidade da render thread), feedback a 1/16 dos
+  pixels e fila GPU mais funda. O reteste no aparelho é quem confirma.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
   demais pelo patch de tradução; nesse caso, o log diz o motivo.
 

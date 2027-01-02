@@ -104,23 +104,25 @@ diff --git a/src/render/p4gl_raster.c b/src/render/p4gl_raster.c
 index a969c79..b5ab696 100644
 --- a/src/render/p4gl_raster.c
 +++ b/src/render/p4gl_raster.c
-@@ -1364,6 +1364,21 @@ static void frameCopy(RasterSlot *s)
+@@ -1364,6 +1364,23 @@ static void frameCopy(RasterSlot *s)
              copyW = (int)nativeW;
              copyH = 448;
          }
-+        /* R36S port (P4PC_FEEDBACK_HALF=1): keep the previous frame at half
-+         * resolution. The copy is a fullscreen blit that forces a tile resolve
-+         * on the Mali every present; half-res quarters its pixels and the
-+         * afterimage/haze that samples it is soft by nature. */
++        /* R36S port (P4PC_FEEDBACK_HALF=1 half, =2 quarter per side): keep the
++         * previous frame reduced. The copy is a fullscreen blit that forces a
++         * tile resolve on the Mali every present; half-res quarters its pixels,
++         * quarter-per-side leaves 1/16. The afterimage/haze that samples it is
++         * soft by nature, and the v0.4.0 device log (battle 11.6-16.4 FPS at
++         * 13-15% game-thread busy) shows GPU/present wait, not CPU. */
 +        {
-+            static int half = -1;
-+            if (half < 0) {
++            static int div = -1;
++            if (div < 0) {
 +                const char *e = getenv("P4PC_FEEDBACK_HALF");
-+                half = e != NULL && e[0] == '1';
++                div = e != NULL && e[0] == '2' ? 4 : e != NULL && e[0] == '1' ? 2 : 1;
 +            }
-+            if (half && copyW > 2 && copyH > 2) {
-+                copyW /= 2;
-+                copyH /= 2;
++            if (div > 1 && copyW > div && copyH > div) {
++                copyW /= div;
++                copyH /= div;
 +            }
 +        }
      }
@@ -191,3 +193,38 @@ index ea12201..ab49f37 100644
          case OP_PIXELSTORE: R.PixelStorei((GLenum)w[0], (GLint)w[1]); break;
          case OP_TEXIMAGE:
              R.TexImage2D((GLenum)w[0], (GLint)w[1], (GLint)w[2], (GLsizei)w[3], (GLsizei)w[4], (GLint)w[5], (GLenum)w[6], (GLenum)w[7],
+diff --git a/src/render/p4gl_rt.c b/src/render/p4gl_rt.c
+--- a/src/render/p4gl_rt.c
++++ b/src/render/p4gl_rt.c
+@@ -5,6 +5,10 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
++#if defined(__linux__)
++#include <sys/syscall.h>
++#include <unistd.h>
++#endif
+ 
+ /* On Windows SDL_CreateThread hands _beginthreadex and _endthreadex over as function pointers, which the CRT guard reads as callbacks of the wrong shape;
+  * with NULL SDL creates the thread itself. */
+@@ -1788,6 +1792,22 @@ static RT_NOINLINE int SDLCALL render_main(void *unused)
+ {
+     (void)unused;
+     float_adopt();
++#if defined(__linux__)
++    {
++        /* R36S port (P4PC_RENDER_CPU=N): pin the render thread to its own core.
++         * The RK3326 has 4x Cortex-A35 and the game thread measures only
++         * 13-20% busy in battle; without affinity the scheduler can migrate
++         * the render thread onto the game thread's core and serialize the
++         * Mali driver work behind it. Off unless the env names a core. */
++        const char *cpu = SDL_getenv("P4PC_RENDER_CPU");
++        if (cpu != NULL && cpu[0] >= '0' && cpu[0] <= '7') {
++            unsigned long mask = 1ul << (cpu[0] - '0');
++            (void)syscall(SYS_sched_setaffinity, 0, sizeof mask, &mask);
++        }
++    }
++#endif
+     {
+         /* The thread's work is the frame's critical path: ask for a high priority (on Android that keeps it off the small cores). P4PC_RENDER_THREAD_PRIORITY=normal leaves it. */
+         const char *prio = SDL_getenv("P4PC_RENDER_THREAD_PRIORITY");
