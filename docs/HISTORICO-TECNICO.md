@@ -83,3 +83,43 @@ camada de plataforma o Orpheus herda via Izanagi):
   pixels e fila GPU mais funda. O reteste no aparelho é quem confirma.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado
   demais pelo patch de tradução; nesse caso, o log diz o motivo.
+
+## v0.5.0 → v0.5.1 e testes seguintes
+
+- **v0.5.0 no R36S (log de 966 s vs 1344 s da v0.4.0):** melhorou no geral —
+  frame médio 52,8 → 50,5 ms, picotadas de áudio 63 → 50/min, maioria das
+  áreas subindo (ex.: 20,8 → 28,6 FPS) — mas estagnou/piorou nas cenas
+  pesadas citadas no teste (uma área caiu 19,2 → 16,7 FPS). As estatísticas
+  da render thread mostraram o swap dominando (19–43 ms/quadro) e a fila
+  saturada: a fila mais funda (depth 4, frames-in-flight 3) não absorveu
+  hitches, só somou latência. A cadência travada em 57 ms é quantização do
+  painel de 106,7 Hz, não um teto novo. Feedback a 1/16 ajudou e ficou.
+- **A/B de skinning (pacote único, dois itens em Ports, mesma ISO/save):**
+  CPU × GPU deu empate técnico em FPS (GPU melhor em algumas áreas pesadas,
+  CPU melhor no quadro médio); o desempate foi o áudio — CPU picotou bem
+  menos (44 contra 70/min, um terço menos silêncio). **v0.5.1** (release
+  atual) fica com skinning na CPU, fila de volta a depth 3 /
+  frames-in-flight 2, feedback a 1/16, 480×336 e suporte universal
+  R36S + H700/muOS. Batalha ainda não retestada na linha v0.5.x.
+- **H700/muOS testado em aparelho real (Anbernic RG40XX-H, v0.5.0):** o
+  driver `mali` com flip da GPU sem cópia pela CPU funcionou — 640×480@60,
+  27–30 FPS na maior parte, busy de 15–28% e só **9 picotadas de áudio na
+  sessão inteira** (o som do menu parou de picotar, segundo o testador).
+  Problemas restantes relatados: câmera girando sem parar, menu tremendo e
+  imagem pixelada. Correções **em teste** (só no ramo H700): zona morta do
+  analógico de 8% para 20% e escala linear 1,0 (a escala 1,33 amplificava
+  o drift de repouso), vsync ligado no painel de 60 Hz (swap interval
+  adaptativo com vsync off gerava judder) e resolução interna nativa
+  640×448 aproveitando a folga. Se a câmera ainda girar, o log novo grava
+  mapping e dispositivos para diagnóstico com `jstest`.
+- **Skinning adaptativo em teste (v0.6.0-teste, não publicado,
+  `patches/orpheus-skin-adaptivo.patch`):** a troca CPU/GPU acontece em
+  runtime, sem reiniciar. Política com o som como prioridade máxima: CPU é
+  o padrão e o **único modo em batalha** (a música não pode falhar); GPU só
+  entra em exploração pesada sustentada, com histerese e trava que volta
+  para a CPU se as picotadas subirem, ficando 60 s sem tentar de novo.
+  Prewarm do shader GPU cedo na sessão e log de cada troca com motivo.
+- **Na fila:** suporte a imagens **CHD** (economia de ~1,5 GB), sugestão do
+  testador do H700. Descomprimir em tempo real custa CPU e banda de
+  memória — justamente o que se protege para o áudio — então entra depois
+  dos controles, com medição antes de qualquer promessa.

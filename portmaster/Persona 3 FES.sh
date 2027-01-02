@@ -30,13 +30,21 @@ get_controls
 # modo de teste (player run 0, sem telemetria).
 VIDEO_DRIVER=kmsdrm
 JOY_ENV=""
+H700=0
 if [ "$CFW_NAME" = "muOS" ] || { [ -e /dev/disp ] && [ ! -e /dev/dri/card0 ]; }; then
   VIDEO_DRIVER=mali
+  H700=1
   # muOS expoe o controle em /dev/input/js0; o SDL3 nao varre esse caminho
   # sem a variavel. So no H700: no R36S o evdev esta provado e o classico
   # desloca os eixos analogicos (foi o bug do testador).
   JOY_ENV="SDL_JOYSTICK_LINUX_CLASSIC=1"
-  export P4PC_STICK_DEADZONE=${P4PC_STICK_DEADZONE:-8}
+  # Teste RG40XX-H v0.5.0: camera girando sozinha mesmo com deadzone 8.
+  # 8% radial = 2621/32767 e axis_scale 1.33 amplifica qualquer drift de
+  # repouso do js0/muOS-Keys ate virar comando de camera. No H700: deadzone
+  # 20% e escala linear 1.0 (R36S intocado). Se ainda girar, o log novo traz
+  # o mapping inteiro + dispositivos para medir o eixo exato.
+  export P4PC_STICK_DEADZONE=${P4PC_STICK_DEADZONE:-20}
+  export P4PC_AXIS_SCALE=${P4PC_AXIS_SCALE:-1.0}
 fi
 # Licao do launcher do testador, sem o risco dele: ele sobrescrevia o
 # mapping sempre; aqui o muOS-Keys so entra se o get_controls vier vazio,
@@ -52,12 +60,15 @@ cd "$GAMEDIR"
 
 > "$GAMEDIR/log.txt" && exec > >(tee "$GAMEDIR/log.txt") 2>&1
 
-echo "== Persona 3 FES (Orpheus) R36S/H700 v0.5.0 =="
+echo "== Persona 3 FES (Orpheus) R36S/H700 v0.6.0-teste+h700fix =="
 echo "data: $(date)"
 echo "sistema: $(uname -a)"
 echo "CFW: $CFW_NAME  arch: $DEVICE_ARCH  tela: ${DISPLAY_WIDTH}x${DISPLAY_HEIGHT}"
 echo "video: SDL_VIDEODRIVER=$VIDEO_DRIVER joystick: ${JOY_ENV:-evdev} deadzone: ${P4PC_STICK_DEADZONE:-padrao}"
-echo "controllerconfig: ${sdl_controllerconfig%%,*}"
+echo "controllerconfig: $sdl_controllerconfig"
+echo "--- dispositivos de entrada (diagnostico H700) ---"
+ls -l /dev/input/ /dev/input/by-path/ 2>/dev/null
+cat /proc/bus/input/devices 2>/dev/null | grep -E "^(N|H|B: ABS|B: KEY)="
 ls -l /dev/input/ /dev/fb0 /dev/disp 2>/dev/null
 
 # A ISO do jogador: qualquer nome .iso/.ISO em gamedata/ (ou na raiz da pasta do port).
@@ -152,7 +163,7 @@ unset SDL_AUDIODRIVER
 export P4PC_PACING=carry
 export P4PC_PACE_LOG=1
 export P4PC_RENDER_THREAD=1
-export P4PC_RENDER_THREAD_DEPTH=4
+export P4PC_RENDER_THREAD_DEPTH=3
 # Audio: buffer do dispositivo maior (4096 quadros ~= 85 ms a 48 kHz). No log
 # da v0.3.0 os callbacks nunca atrasaram (late=0), mas o stream de musica
 # secava (stream-gaps) porque o produtor anda no ritmo dos quadros: a cura
@@ -190,6 +201,10 @@ export P4PC_PRESENT_FIT="4:3"
 # - Render thread depth 3 (acima): absorve engasgo maior; +1 quadro latencia.
 export P4PC_RASTER_CACHE=1
 export P4PC_RESOLUTION=480x336
+# H700 (log RG40XX-H v0.5.0): 27-30 FPS folgado, busy 15-28%, swap 0,11 ms,
+# gaps de audio 9 na sessao -- sobra para a resolucao nativa do jogo.
+# 480x336 em upscale era o "pixelado" do testador. So H700; R36S mantem 480x336.
+[ "$H700" = 1 ] && export P4PC_RESOLUTION=640x448
 # --- Desempenho (v0.4.0): patches nossos no Orpheus + fila GPU regulada ---
 # Teste da v0.3.1: imagem suave nao incomodou, mas audio picotou igual e o FPS
 # seguiu instavel. Causas no codigo: (1) o stream de musica seca porque o
@@ -209,14 +224,19 @@ export P4PC_RESOLUTION=480x336
 export P4PC_AXRNA_REALTIME=1
 export P4PC_FEEDBACK_HALF=2
 export P4PC_INVALIDATE_DS=1
-export P4PC_FRAMES_IN_FLIGHT=3
+export P4PC_FRAMES_IN_FLIGHT=2
 export P4PC_SPIN_US=0
 export P4PC_SPU_INTERP=linear
 export P4PC_GPU_SKIN=0
+export P4PC_SKIN_ADAPTIVE=1 # v0.6.0-teste: CPU padrao/batalha (som primeiro), GPU so exploracao pesada c/ trava de gaps
 export P4PC_RENDER_CPU=1
 export P4PC_RENDER_THREAD_STATS=1
 export P4PC_FRAMERATE=30
 export P4PC_VSYNC=off
+# H700: painel 60 Hz e swap interval -1 (adaptativo) com vsync off = menu
+# tremendo/tearing no relato do testador. Vsync on so no H700: 30 FPS cai em
+# todo segundo blank, cadencia limpa. R36S (106,7 Hz) mantem off.
+[ "$H700" = 1 ] && export P4PC_VSYNC=on
 export P4PC_UPDATE_CHECK=0
 # --- Desempenho (v0.5.0): log da v0.4.0 no R36S (sessao de 1344 s) ---
 # Melhorou muito (som estavel no geral, dialogos a 30 FPS), mas os criterios
@@ -239,6 +259,14 @@ export P4PC_UPDATE_CHECK=0
 # DATE_STENCIL ja vem ligado por padrao e o log confirma ("DATE shadow
 # stencil enabled"); NEARPLANE=0 ficou fora: busy baixo diz que clipping de
 # CPU nao e o gargalo e desligar arrisca artefato visual.
+
+# --- v0.5.1 corretiva: log da v0.5.0 (966 s) vs v0.4.0 (1344 s) ---
+# No geral a v0.5.0 MELHOROU (frame medio 52,8->50,5 ms; gaps de audio
+# 63->50/min; maioria das areas +1 a +8 FPS), mas f6:r3 caiu 19,2->16,7 e
+# f8:r3 ficou igual (17,7->17,3) com flips de ~970 ms. Render stats: swap
+# 19-43 ms/frame domina, fila saturada (jogo espera chunks 22-43 ms), logo
+# depth 4/FIF 3 so somou latencia: volta depth 3/FIF 2. Feedback 1/16 fica
+# (CopyTex ~2,2 ms). Skinning: A=CPU (GPU_SKIN=0), B=GPU (GPU_SKIN=1) p/ A/B.
 export MESA_SHADER_CACHE_DIR="$CONFDIR/mesa-cache"
 export MESA_SHADER_CACHE_MAX_SIZE=64M
 

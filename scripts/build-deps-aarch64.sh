@@ -43,10 +43,13 @@ CPUFLAGS="-march=armv8-a -mtune=cortex-a35"
 
 # ---- SDL3: KMSDRM (straight to the display), OpenGL ES, ALSA, udev/evdev gamepads. No X11/Wayland:
 # the handheld has no display server; WestonPack stays the plan B at the port level, not in SDL.
-sdl_recipe="SDL3 $SDL_VER $SDL_SHA kmsdrm-gles-alsa aarch64 cortex-a35 glibc2.30"
+sdl_recipe="SDL3 $SDL_VER $SDL_SHA kmsdrm+mali-fbdev-gles-alsa aarch64 cortex-a35 glibc2.30"
 if [ ! -f "$prefix/lib/libSDL3.so" ] || [ "$(cat "$prefix/sdl.recipe" 2>/dev/null)" != "$sdl_recipe" ]; then
   fetch "$SDL_URL" "$SDL_SHA" SDL3-$SDL_VER.tar.gz
   rm -rf "$work/sdl" && mkdir -p "$work/sdl" && tar -xzf "$dl/SDL3-$SDL_VER.tar.gz" -C "$work/sdl" --strip-components=1
+  # Driver mali-fbdev nosso (H700/muOS sem DRM/KMS): EGL window surface no
+  # fbdev da ARM, flip da GPU. Nao submeter upstream (AGENTS.md do SDL).
+  patch -d "$work/sdl" -p1 < "$here/../patches/sdl3-mali-fbdev.patch"
   cmake -S "$work/sdl" -B "$work/sdl/build" -G Ninja \
     -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
     -DCMAKE_C_COMPILER="$CC" -DCMAKE_CXX_COMPILER="$CXX" \
@@ -62,7 +65,7 @@ if [ ! -f "$prefix/lib/libSDL3.so" ] || [ "$(cat "$prefix/sdl.recipe" 2>/dev/nul
     -DSDL_DISABLE_INSTALL_DOCS=ON \
     -DSDL_UNIX_CONSOLE_BUILD=ON \
     -DALSA_INCLUDE_DIR=/usr/include -DALSA_LIBRARY=/usr/lib/aarch64-linux-gnu/libasound.so \
-    -DSDL_KMSDRM=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_OFFSCREEN=ON -DSDL_DUMMYVIDEO=ON \
+    -DSDL_KMSDRM=ON -DSDL_MALI=ON -DSDL_X11=OFF -DSDL_WAYLAND=OFF -DSDL_OFFSCREEN=ON -DSDL_DUMMYVIDEO=ON \
     -DSDL_OPENGL=OFF -DSDL_OPENGLES=ON -DSDL_VULKAN=OFF \
     -DSDL_ALSA=ON -DSDL_PULSEAUDIO=OFF -DSDL_PIPEWIRE=OFF -DSDL_JACK=OFF -DSDL_SNDIO=OFF -DSDL_DUMMYAUDIO=ON \
     -DSDL_HIDAPI=ON -DSDL_LIBUDEV=ON -DSDL_DBUS=OFF -DSDL_IBUS=OFF -DSDL_FCITX=OFF \

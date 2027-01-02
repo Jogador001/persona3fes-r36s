@@ -2,7 +2,7 @@
 
 ![Persona 3 FES no R36S — port nativo via Orpheus, Linux ARM64, PortMaster, abre direto no jogo](docs/images/banner.png?v=azul-rosa)
 
-![Versão](https://img.shields.io/badge/vers%C3%A3o-v0.5.0-2B62FF?style=for-the-badge&labelColor=070A1F)
+![Versão](https://img.shields.io/badge/vers%C3%A3o-v0.5.1-2B62FF?style=for-the-badge&labelColor=070A1F)
 ![Plataforma](https://img.shields.io/badge/R36S_%C2%B7_H700%2FmuOS-PortMaster-2B62FF?style=for-the-badge&labelColor=070A1F)
 ![Arquitetura](https://img.shields.io/badge/Linux-ARM64-2B62FF?style=for-the-badge&labelColor=070A1F)
 ![Licença](https://img.shields.io/badge/licen%C3%A7a-MIT-FF3D8B?style=for-the-badge&labelColor=070A1F)
@@ -45,6 +45,10 @@ Este repositório contém **só o trabalho do port para o portátil**:
 - `patches/sdl3-mali-fbdev.patch` — o driver de vídeo `mali` no SDL3
   (EGL/GLES direto no framebuffer ARM) que dá suporte aos aparelhos
   H700/muOS, que não têm DRM/KMS;
+- `patches/orpheus-skin-adaptivo.patch` — skinning adaptativo **em teste**
+  (ainda não numa release): CPU é o padrão e o único modo em batalha, para
+  proteger a música; GPU só em exploração pesada sustentada, com trava que
+  volta para a CPU se o áudio começar a picotar;
 - `scripts/` — build reproduzível das dependências (SDL3 com KMSDRM/GLES/ALSA e o
   FFmpeg mínimo, nas versões fixadas pelo Orpheus) e do jogo, com piso de
   **glibc 2.30** via zig, para rodar do ArkOS clássico aos firmwares novos;
@@ -59,17 +63,31 @@ O Orpheus é baixado do repositório oficial no commit base `56393ec` (v0.4.1).
 |---|---|---|---|
 | R36S | RK3326 | dArkOSRE | Testado em aparelho real (ISO PT-BR) |
 | R36S | RK3326 | ArkOS, ROCKNIX e similares | Piso de glibc 2.30; sem teste relatado |
-| Anbernic RG40XX-H e outros H700 | Allwinner H700 | muOS | Suporte incluído na v0.5.0; falta reteste em aparelho |
+| Anbernic RG40XX-H e outros H700 | Allwinner H700 | muOS | Testado em aparelho real (v0.5.0): 27–30 FPS na maior parte, 9 picotadas de áudio na sessão; correções de controle/menu/resolução em teste |
 
 ![Estado atual](docs/images/h-estado.png)
 
 - O Orpheus ainda é um projeto inicial e incompleto: **nenhuma partida completa do
   início ao fim foi jogada nele**. Espere crashes em trechos não testados.
-- **Última medição em aparelho real (v0.4.0):** FPS estável no geral e som muito
-  melhor; áreas médias a 15–22 FPS, batalha a 11,6–16,4 FPS e picotadas de áudio
-  ocasionais.
-- **v0.5.0:** junta o suporte H700/muOS com CPU ajudando, feedback a 1/16 dos
-  pixels e fila GPU mais funda. **O reteste no aparelho é quem confirma** o ganho.
+- **Release atual: v0.5.1** (universal R36S + H700/muOS). No R36S, a v0.5.0
+  melhorou no geral (frame médio 52,8 → 50,5 ms, picotadas de áudio 63 → 50/min,
+  várias áreas subindo), mas áreas pesadas seguiram a 15–19 FPS e a batalha
+  ainda não foi retestada na linha v0.5.x. Um teste A/B decidiu o skinning na
+  **CPU**: empate técnico em FPS com a GPU e som picotando bem menos
+  (44 contra 70/min). A v0.5.1 também reverteu a fila GPU mais funda, que só
+  somava latência.
+- **H700/muOS testado em aparelho real (RG40XX-H, v0.5.0):** abriu direto,
+  27–30 FPS na maior parte do tempo e só 9 picotadas de áudio na sessão
+  inteira. Restaram câmera girando sozinha, menu tremendo e imagem pixelada;
+  as correções (zona morta maior sem amplificação do analógico, vsync no
+  painel de 60 Hz e resolução nativa 640×448 só no H700) estão **em teste**
+  com o testador, ainda não numa release.
+- **Skinning adaptativo em teste** (v0.6.0-teste, não publicado): CPU como
+  padrão e único modo em batalha — em Persona a música da batalha não pode
+  falhar — e GPU só em exploração pesada sustentada, com trava de áudio.
+- **Na fila:** suporte a imagens **CHD** (economia de ~1,5 GB), pedido pelo
+  testador do H700; entra depois dos controles, medindo o custo de
+  descompressão para não custar FPS nem som.
 - ISO modificada pode ser recusada se o executável dela tiver sido alterado demais
   pelo patch de tradução; nesse caso, o log diz o motivo.
 
@@ -104,9 +122,12 @@ de plataforma o Orpheus herda via Izanagi). Em resumo:
 - **Suporte H700/muOS** com driver `mali` no SDL3 (EGL/GLES direto no framebuffer,
   sem cópia pela CPU); o launcher detecta o aparelho e escolhe o caminho sozinho;
 - **Binário em O3** e compilado para o Cortex-A35;
-- **Resolução interna 480×336** em tela 640×480, com skinning na CPU e render thread
-  fixa num núcleo próprio;
-- **30 FPS sem vsync**, com o pacing `carry` no relógio;
+- **Resolução interna 480×336 no R36S** em tela 640×480 (no H700, que rodou
+  folgado no teste, 640×448 nativa — em teste), com skinning na CPU e render
+  thread fixa num núcleo próprio;
+- **30 FPS sem vsync no R36S** (painel de 106,7 Hz), com o pacing `carry` no
+  relógio; no H700 (painel de 60 Hz) o vsync ligado está em teste contra o
+  menu tremendo;
 - **Cache de rasters** e **cache de shaders persistente** em `persona3fes/conf/`;
 - **Governor de CPU e de GPU em performance** durante o jogo, restaurando o anterior ao sair;
 - SDL3 direto no hardware (**KMSDRM/EGL/GLES + ALSA**), sem X11/Wayland, ~200 MB de RAM

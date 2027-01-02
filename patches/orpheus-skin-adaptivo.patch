@@ -1,0 +1,152 @@
+diff --git a/src/platform/diag/p4diag.c b/src/platform/diag/p4diag.c
+index bf454d6..51973ae 100644
+--- a/src/platform/diag/p4diag.c
++++ b/src/platform/diag/p4diag.c
+@@ -41,6 +41,9 @@ struct SDL_Window *p4pc_pad_sdl_window(void); /* src/platform/pad/pad_sdl.c */
+ /* Called by the kernel after every flip's wait with the flip count, when set (src/platform/kernel_thread.c). Declared here, not in p4pc/platform.h: the
+  * decomp's translation units include that header, and a new declaration there changed the 64-bit rewriter's census of a kernel file. */
+ extern void (*p4pc_frame_hook)(unsigned flip);
++/* R36S adaptive skinning: the renderer's runtime skinning switch and its one-draw GPU prewarm (src/render/p4gl_atomic.c). */
++void p4gl_atomic_test_gpu_skin(int on);
++void p4gl_atomic_skin_prewarm(void);
+ 
+ /* ------------------------------------------------------------------ state */
+ 
+@@ -1098,6 +1101,91 @@ static void print_latency(int whole_run)
+     }
+ }
+ 
++
++/* ------------------------------------------------------------------ adaptive skinning (R36S/H700, P4PC_SKIN_ADAPTIVE=1)
++ * Sound first (the user's rule: battle music must not break). CPU skinning is the default and the ONLY mode in battle: in the
++ * A/B test it picoted far less (44 vs 70 stream-gaps/min). GPU skinning, which held FPS better in heavy exploration areas,
++ * may take over only there, sustained, and a stream-gap guard throws it back to CPU at once with a cooldown before any retry. */
++static struct {
++    int enabled; /* -1 unread */
++    int gpu;     /* current mode: 0 CPU (default/battle), 1 GPU (heavy exploration) */
++    double ema_ms;
++    uint64_t heavy_since, light_since, cooldown_until, gpu_since, gaps_at_gpu;
++} SK = {-1, 0, 0, 0, 0, 0, 0, 0};
++
++static int skin_heavy_area(const P4DiagArea *a)
++{
++    return a->scene && ((a->field == 7 && (a->room == 6 || a->room == 3)) || (a->field == 6 && a->room == 3));
++}
++
++static void skin_set(int gpu, const char *why, uint64_t now)
++{
++    char area[120];
++
++    if (SK.gpu == gpu) {
++        return;
++    }
++    SK.gpu = gpu;
++    SK.heavy_since = SK.light_since = 0;
++    if (gpu) {
++        SK.gpu_since = now;
++        SK.gaps_at_gpu = D.audio_stream_gaps;
++    }
++    p4gl_atomic_test_gpu_skin(gpu);
++    p4diag_area_format(&D.area, area, sizeof area);
++    say("skin adaptivo t=%.0fs: %s motivo=%s area=\"%s\" fps=%.1f gaps=%llu", seconds(now), gpu ? "CPU->GPU" : "GPU->CPU", why, area,
++        SK.ema_ms > 0 ? 1000.0 / SK.ema_ms : 0.0, (unsigned long long)D.audio_stream_gaps);
++}
++
++static void skin_adaptive_tick(uint64_t now)
++{
++    const double fps = SK.ema_ms > 0 ? 1000.0 / SK.ema_ms : 30.0;
++    const int heavy = skin_heavy_area(&D.area) || SK.ema_ms >= 50.0;
++
++    if (SK.enabled < 0) {
++        const char *v = getenv("P4PC_SKIN_ADAPTIVE");
++
++        SK.enabled = v != NULL && v[0] == '1';
++        if (SK.enabled) {
++            p4gl_atomic_test_gpu_skin(0); /* CPU from the first frame: sound first */
++            p4gl_atomic_skin_prewarm();   /* compile the GPU program early, on a loading/menu draw */
++            say("skin adaptivo: ligado (padrao CPU, batalha sempre CPU, GPU so em exploracao pesada com trava de gaps)");
++        }
++    }
++    if (!SK.enabled) {
++        return;
++    }
++    if (D.area.battle) {
++        skin_set(0, "batalha (musica protegida)", now);
++        return;
++    }
++    if (SK.gpu) {
++        const double gpu_s = (double)(now - SK.gpu_since) / 1e9;
++        const uint64_t gaps = D.audio_stream_gaps - SK.gaps_at_gpu;
++
++        /* the guard: gaps climbing faster than the CPU baseline (~0.75/s) means the music is paying for the FPS */
++        if ((gpu_s >= 4.0 && (double)gaps / gpu_s > 1.4) || gaps >= 10) {
++            SK.cooldown_until = now + 60000000000ull;
++            skin_set(0, "trava de gaps (som primeiro, cooldown 60s)", now);
++            return;
++        }
++        if (!heavy && SK.ema_ms < 42.0) {
++            if (SK.light_since == 0) SK.light_since = now;
++            if (now - SK.light_since >= 3000000000ull) skin_set(0, "area leve sustentada", now);
++        } else {
++            SK.light_since = 0;
++        }
++        return;
++    }
++    if (heavy && now >= SK.cooldown_until) {
++        if (SK.heavy_since == 0) SK.heavy_since = now;
++        if (now - SK.heavy_since >= 3000000000ull) skin_set(1, "exploracao pesada sustentada", now);
++    } else {
++        SK.heavy_since = 0;
++    }
++    (void)fps;
++}
++
+ static void on_frame(unsigned flip)
+ {
+     const uint64_t now = p4_os_now_ns();
+@@ -1114,6 +1202,7 @@ static void on_frame(unsigned flip)
+         if (dt >= (uint64_t)PAUSE_NS) {
+             D.pauses++; /* the app was in the background (Android) or the machine slept: not a frame */
+         } else {
++            SK.ema_ms = SK.ema_ms > 0 ? SK.ema_ms * 0.95 + (double)dt / 1e6 * 0.05 : (double)dt / 1e6;
+             p4diag_stats_add(&D.window, dt, busy);
+             p4diag_stats_add(&D.total, dt, busy);
+             if (D.row != NULL) {
+@@ -1163,6 +1252,7 @@ static void on_frame(unsigned flip)
+     }
+     if (flip % AUDIO_EVERY == 0) {
+         poll_audio(now);
++        skin_adaptive_tick(now);
+     }
+ }
+ 
+diff --git a/src/render/p4gl_atomic.c b/src/render/p4gl_atomic.c
+index 44a967c..27886cb 100644
+--- a/src/render/p4gl_atomic.c
++++ b/src/render/p4gl_atomic.c
+@@ -1777,6 +1777,14 @@ void p4gl_atomic_test_gpu_skin(int on)
+     sGpuSkin = on != 0;
+ }
+ 
++/* R36S adaptive skinning (P4PC_SKIN_ADAPTIVE, policy in p4diag.c): the first skinned draw of the run takes the GPU route once, early
++ * (loading/menu), so the skinning program compiles before any heavy area needs it; the policy then holds CPU until it says GPU. */
++static int sSkinPrewarm;
++void p4gl_atomic_skin_prewarm(void)
++{
++    sSkinPrewarm = 1;
++}
++
+ unsigned p4gl_atomic_test_gpu_skin_draws(void)
+ {
+     return sGpuSkinDraws;
+@@ -1922,7 +1930,9 @@ static __attribute__((noinline)) int skin_gpu_prepare(P4AtomicCacheEntry *e, con
+     if (sGpuSkin < 0) {
+         sGpuSkin = p4gl_gl_feature("P4PC_GPU_SKIN") && p4gl_glBindBufferBase != NULL; /* on unless P4PC_GPU_SKIN=0: the GPU's blend is not the EE's arithmetic, but against retail frames (PCSX2 software GS) it is as close as the CPU blend (docs/platform/performance.md) */
+     }
+-    if (!sGpuSkin || !sVaoOn) {
++    if (sSkinPrewarm && sVaoOn && p4gl_glBindBufferBase != NULL) {
++        sSkinPrewarm = 0; /* this one draw compiles the GPU skinning program; the policy's mode resumes right after */
++    } else if (!sGpuSkin || !sVaoOn) {
+         return 0;
+     }
+     view_of_geometry(&gv, geometry, morph);
